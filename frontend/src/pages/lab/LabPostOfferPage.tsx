@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Sparkles,
   CheckCircle,
@@ -11,6 +11,8 @@ import { api } from '../../services/api';
 
 export const LabPostOfferPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const editId = searchParams.get('edit');
 
   // Lab metadata
   const [labName, setLabName] = useState<string>('Genomics Unit');
@@ -22,14 +24,14 @@ export const LabPostOfferPage: React.FC = () => {
     'We need a student to analyse RNA-seq data from our mouse cohort and build a small pipeline.'
   );
 
-  // Form fields
-  const [title, setTitle] = useState<string>('Gene expression analysis in mouse cohorts');
-  const [domain, setDomain] = useState<string>('Biology, bioinformatics');
-  const [duration, setDuration] = useState<string>('5 months');
-  const [startDate, setStartDate] = useState<string>('February 2027');
-  const [location, setLocation] = useState<string>('Fès, on site');
-  const [compensation, setCompensation] = useState<string>('Paid');
-  const [skills, setSkills] = useState<string[]>([
+  // Form fields. Edit mode stays empty until the real offer is loaded.
+  const [title, setTitle] = useState<string>(editId ? '' : 'Gene expression analysis in mouse cohorts');
+  const [domain, setDomain] = useState<string>(editId ? '' : 'Biology, bioinformatics');
+  const [duration, setDuration] = useState<string>(editId ? '' : '5 months');
+  const [startDate, setStartDate] = useState<string>(editId ? '' : 'February 2027');
+  const [location, setLocation] = useState<string>(editId ? '' : 'Fès, on site');
+  const [compensation, setCompensation] = useState<string>(editId ? '' : 'Paid');
+  const [skills, setSkills] = useState<string[]>(editId ? [] : [
     'Python',
     'R',
     'Bioconductor',
@@ -37,9 +39,9 @@ export const LabPostOfferPage: React.FC = () => {
     'Statistics'
   ]);
   const [newSkill, setNewSkill] = useState<string>('');
-  const [tasksText, setTasksText] = useState<string>(
+  const [tasksText, setTasksText] = useState<string>(editId ? '' : (
     'Analyse differential gene expression across 24 samples, build a reproducible Nextflow pipeline and present results at the lab meeting.'
-  );
+  ));
 
   // Submission & Feedback
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -47,6 +49,7 @@ export const LabPostOfferPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [publishedOfferId, setPublishedOfferId] = useState<string | null>(null);
   const [labOffers, setLabOffers] = useState<any[]>([]);
+  const [editReady, setEditReady] = useState(!editId);
 
   const fetchLabOffers = (labId?: string) => {
     api.getLabOffers(labId).then(setLabOffers).catch(() => {});
@@ -65,6 +68,28 @@ export const LabPostOfferPage: React.FC = () => {
       }
     }).catch(() => { });
   }, []);
+
+  useEffect(() => {
+    if (!editId) return;
+    setEditReady(false);
+    api.getLabOffer(editId, activeLabId).then((offer) => {
+      setTitle(offer.title || '');
+      setDomain(offer.domain || '');
+      setDuration(offer.durationMonths ? `${offer.durationMonths} months` : '');
+      setStartDate(offer.startDate || '');
+      setLocation(offer.location || '');
+      setCompensation(offer.compensationAmount || offer.compensationType || '');
+      setSkills(offer.skills || []);
+      const taskLines = offer.tasks && offer.tasks.length > 0
+        ? offer.tasks.join('\n')
+        : (offer.description || '');
+      setTasksText(taskLines);
+      setIdeaText('');
+      setEditReady(true);
+    }).catch((err: any) => {
+      setErrorMessage(err?.message || 'This offer could not be loaded.');
+    });
+  }, [editId, activeLabId]);
 
   // Compute offer quality score dynamically (0 - 100) matching design mockup (92/100 without supervisor photo)
   const computeQualityScore = () => {
@@ -138,6 +163,7 @@ export const LabPostOfferPage: React.FC = () => {
   };
 
   const handlePublish = async (isDraft: boolean) => {
+    if (editId && !editReady) return;
     if (!title.trim()) {
       setErrorMessage('Please provide an offer title.');
       return;
@@ -157,9 +183,11 @@ export const LabPostOfferPage: React.FC = () => {
       durationMonths = parseInt(durMatch[0], 10);
     }
 
-    // Parse start date to YYYY-MM-DD
-    let isoStartDate = '2027-02-01';
-    if (startDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
+    // Parse start date to YYYY-MM-DD. An edit with no date keeps the field empty.
+    let isoStartDate = editId ? '' : '2027-02-01';
+    if (!startDate.trim()) {
+      isoStartDate = '';
+    } else if (startDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
       isoStartDate = startDate;
     } else {
       const yearMatch = startDate.match(/\d{4}/);
@@ -197,8 +225,8 @@ export const LabPostOfferPage: React.FC = () => {
       duration: duration.trim(),
       startDate: isoStartDate,
       location: location.trim() || 'On site',
-      compensationType: compensation.trim() || 'Paid',
-      compensationAmount: compensation.trim() || 'Paid',
+      compensationType: compensation.trim() || (editId ? '' : 'Paid'),
+      compensationAmount: compensation.trim() || (editId ? '' : 'Paid'),
       description: tasksText.trim() || title.trim(),
       tasks: tasksList,
       skills,
@@ -206,11 +234,17 @@ export const LabPostOfferPage: React.FC = () => {
     };
 
     try {
-      const res = await api.createLabOffer(payload, activeLabId);
-      setToastMessage(isDraft ? 'Draft saved successfully!' : 'Offer published successfully!');
-      fetchLabOffers(activeLabId);
-      if (!isDraft) {
-        setPublishedOfferId(res.id);
+      if (editId) {
+        await api.updateLabOffer(editId, payload, activeLabId);
+        setToastMessage('Offer updated');
+        fetchLabOffers(activeLabId);
+      } else {
+        const res = await api.createLabOffer(payload, activeLabId);
+        setToastMessage(isDraft ? 'Draft saved successfully!' : 'Offer published successfully!');
+        fetchLabOffers(activeLabId);
+        if (!isDraft) {
+          setPublishedOfferId(res.id);
+        }
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to save offer. Please check your connection.');
@@ -249,10 +283,10 @@ export const LabPostOfferPage: React.FC = () => {
             </div>
             <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
               <button
-                onClick={() => navigate('/student/explore')}
+                onClick={() => navigate('/lab/offers')}
                 className="px-5 py-2.5 bg-[#791E2D] hover:bg-[#601622] text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>View in Student Explore</span>
+                <span>View open offers</span>
                 <ExternalLink className="w-4 h-4" />
               </button>
               <button
@@ -268,9 +302,9 @@ export const LabPostOfferPage: React.FC = () => {
 
       {/* Page Header */}
       <header className="mb-6">
-        <span className="text-xs uppercase tracking-wider text-[#8A756D] font-semibold">Post an offer</span>
+        <span className="text-xs uppercase tracking-wider text-[#8A756D] font-semibold">{editId ? 'Edit an offer' : 'Post an offer'}</span>
         <h1 className="font-serif text-3xl md:text-4xl font-bold text-[#241814] mt-1 tracking-tight">
-          Describe the internship
+          {editId ? 'Update the internship' : 'Describe the internship'}
         </h1>
       </header>
 
@@ -293,7 +327,7 @@ export const LabPostOfferPage: React.FC = () => {
         {/* Left Side: Form Content (7 Cols) */}
         <div className="lg:col-span-7 space-y-6">
           {/* Start from an idea burgundy banner */}
-          <div className="p-5 md:p-6 rounded-2xl bg-[#5B1421] text-white shadow-sm">
+          {!editId && <div className="p-5 md:p-6 rounded-2xl bg-[#5B1421] text-white shadow-sm">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E2CEB0] mb-2">
               <Sparkles className="w-3.5 h-3.5" />
               <span>Start from an idea</span>
@@ -314,7 +348,7 @@ export const LabPostOfferPage: React.FC = () => {
                 Draft the offer
               </button>
             </div>
-          </div>
+          </div>}
 
           {/* Form Fields Container */}
           <div className="space-y-4">
@@ -539,15 +573,15 @@ export const LabPostOfferPage: React.FC = () => {
       <div className="mt-10 flex items-center justify-end gap-3 pt-4 border-t border-[#D8C4AC]/60">
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || Boolean(editId && !editReady)}
           onClick={() => handlePublish(false)}
           className="px-6 py-2.5 bg-[#791E2D] hover:bg-[#601622] text-white rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
         >
-          {submitting ? 'Publishing...' : 'Publish offer'}
+          {submitting ? 'Saving...' : editId ? 'Save changes' : 'Publish offer'}
         </button>
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || Boolean(editId && !editReady)}
           onClick={() => handlePublish(true)}
           className="px-6 py-2.5 bg-[#EADBC8] hover:bg-[#DFCDB8] border border-[#C5AE90] text-[#241814] rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
         >
@@ -567,10 +601,10 @@ export const LabPostOfferPage: React.FC = () => {
             </p>
           </div>
           <button
-            onClick={() => navigate('/student/explore')}
+            onClick={() => navigate('/lab/offers')}
             className="px-4 py-2 bg-[#EADBC8] hover:bg-[#DFCDB8] border border-[#C5AE90] rounded-xl text-xs font-semibold text-[#241814] flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto"
           >
-            <span>View all in Explore Catalog</span>
+            <span>View open offers</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -614,10 +648,10 @@ export const LabPostOfferPage: React.FC = () => {
                 <div className="mt-4 pt-3 border-t border-[#D8C4AC]/60 flex items-center justify-between text-xs text-[#66554D]">
                   <span>Closes: {off.closesAt || 'Open'}</span>
                   <button
-                    onClick={() => navigate(`/student/offers/${off.id}`)}
+                    onClick={() => navigate(`/lab/candidates?offerId=${off.id}`)}
                     className="text-[#791E2D] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    <span>View offer</span>
+                    <span>Applicants</span>
                     <ExternalLink className="w-3 h-3" />
                   </button>
                 </div>

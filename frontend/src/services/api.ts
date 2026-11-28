@@ -1,4 +1,4 @@
-import { User, Badges } from '../types';
+import { User, Badges, LabOpenOffer, LabOfferEdit, LabWeekInterviews } from '../types';
 
 class ApiService {
   private getHeaders(): Record<string, string> {
@@ -46,6 +46,7 @@ class ApiService {
     const res = await fetch('/api/lab/dashboard', {
       headers,
       credentials: 'include',
+      cache: 'no-store',
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
@@ -126,6 +127,100 @@ class ApiService {
     } catch {
       return [];
     }
+  }
+
+  async getOpenLabOffers(labId?: string): Promise<LabOpenOffer[]> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
+    const res = await fetch('/api/lab/offers?open=true', {
+      headers,
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || 'Failed to load open offers';
+      throw new Error(msg);
+    }
+    return Array.isArray(data) ? data : [];
+  }
+
+  async getLabOffer(offerId: string, labId?: string): Promise<LabOfferEdit> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
+    const res = await fetch(`/api/lab/offers/${encodeURIComponent(offerId)}`, {
+      headers,
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || 'Failed to load offer';
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async updateLabOffer(offerId: string, payload: {
+    title: string;
+    domain: string;
+    durationMonths: number;
+    duration?: string;
+    startDate?: string;
+    location: string;
+    compensationType?: string;
+    compensationAmount?: string;
+    description: string;
+    tasks: string[];
+    skills: string[];
+    isDraft?: boolean;
+  }, labId?: string): Promise<{ id: string; message: string }> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
+    const res = await fetch(`/api/lab/offers/${encodeURIComponent(offerId)}`, {
+      method: 'PUT',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || 'Failed to update offer';
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async getLabInterviews(): Promise<LabWeekInterviews> {
+    const res = await fetch('/api/lab/interviews', {
+      headers: this.getHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || 'Failed to load interviews';
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async confirmLabInterview(interviewId: string): Promise<{ id: string; status: string }> {
+    const res = await fetch(`/api/lab/interviews/${encodeURIComponent(interviewId)}/confirm`, {
+      method: 'PUT',
+      headers: this.getHeaders(),
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || 'Failed to confirm interview';
+      throw new Error(msg);
+    }
+    return data;
   }
 
   async getCandidates(offerId?: string, labId?: string): Promise<any> {

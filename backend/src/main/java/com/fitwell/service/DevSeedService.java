@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -133,15 +134,20 @@ public final class DevSeedService {
 
     private void seedAdmin(Connection conn) throws SQLException {
         String email = "admin@fitwell.ma";
-        if (userExists(conn, email))
+        String password = "AdminSecure2026!";
+        UUID userId = getUserIdByEmail(conn, email);
+        if (userId != null) {
+            ensureDemoPassword(conn, email, userId, password);
             return;
+        }
 
-        String hash = PasswordHasher.hashPassword("AdminSecure2026!");
+        userId = UUID.randomUUID();
+        String hash = PasswordHasher.hashPassword(password);
         String salt = hash.split("\\$")[2];
 
         String sql = "INSERT INTO users (id, email, password_hash, salt, role, email_verified_at, is_active) VALUES (?, ?, ?, ?, 'ADMIN', CURRENT_TIMESTAMP, TRUE)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setObject(1, UUID.randomUUID());
+            ps.setObject(1, userId);
             ps.setString(2, email);
             ps.setString(3, hash);
             ps.setString(4, salt);
@@ -151,12 +157,15 @@ public final class DevSeedService {
 
     private UUID seedStudent(Connection conn) throws SQLException {
         String email = "yassine.bennis@univ-casa.ma";
+        String password = "StudentSecure2026!";
         UUID userId = getUserIdByEmail(conn, email);
-        if (userId != null)
+        if (userId != null) {
+            ensureDemoPassword(conn, email, userId, password);
             return userId;
+        }
 
         userId = UUID.randomUUID();
-        String hash = PasswordHasher.hashPassword("StudentSecure2026!");
+        String hash = PasswordHasher.hashPassword(password);
         String salt = hash.split("\\$")[2];
 
         String userSql = "INSERT INTO users (id, email, password_hash, salt, role, email_verified_at, is_active) VALUES (?, ?, ?, ?, 'STUDENT', CURRENT_TIMESTAMP, TRUE)";
@@ -313,10 +322,11 @@ public final class DevSeedService {
 
     private UUID seedLab(Connection conn) throws SQLException {
         String email = "s.elidrissi@univ-fes.ma";
+        String password = "LabSecure2026!";
         UUID userId = getUserIdByEmail(conn, email);
         if (userId == null) {
             userId = UUID.randomUUID();
-            String hash = PasswordHasher.hashPassword("LabSecure2026!");
+            String hash = PasswordHasher.hashPassword(password);
             String salt = hash.split("\\$")[2];
 
             String userSql = "INSERT INTO users (id, email, password_hash, salt, role, email_verified_at, is_active) VALUES (?, ?, ?, ?, 'LAB', CURRENT_TIMESTAMP, TRUE)";
@@ -327,6 +337,9 @@ public final class DevSeedService {
                 ps.setString(4, salt);
                 ps.executeUpdate();
             }
+        } else {
+            // V007 inserts this account with a placeholder hash that cannot be verified.
+            ensureDemoPassword(conn, email, userId, password);
         }
 
         UUID labId = getOrCreateLab(conn, "Genomics Unit", "Faculté de Médecine et de Pharmacie de Fès", "Fès", "Genomics & Bioinformatics");
@@ -748,11 +761,11 @@ public final class DevSeedService {
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setObject(1, id);
-            ps.setObject(2, labId);
+            setUuid(ps, 2, labId);
             ps.setString(3, title);
             ps.setString(4, domain);
             ps.setInt(5, duration);
-            ps.setDate(6, java.sql.Date.valueOf(start));
+            setDate(ps, 6, start);
             ps.setString(7, location);
             ps.setString(8, compType);
             ps.setString(9, compAmount);
@@ -761,10 +774,10 @@ public final class DevSeedService {
             ps.setInt(12, places);
             ps.setString(13, status);
             ps.setString(14, origin);
-            ps.setObject(15, sourceId);
+            setUuid(ps, 15, sourceId);
             ps.setString(16, sourceUrl);
             ps.setString(17, contentHash);
-            ps.setDate(18, java.sql.Date.valueOf(closesAt));
+            setDate(ps, 18, closesAt);
             ps.setString(19, employer);
             ps.executeUpdate();
         }
@@ -865,14 +878,51 @@ public final class DevSeedService {
         }
     }
 
-    private boolean userExists(Connection conn, String email) throws SQLException {
-        String sql = "SELECT 1 FROM users WHERE email = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, email);
+    /**
+     * Rewrites a demo account password when the stored hash does not match the documented credential.
+     * Migration V007 inserts the lab account with a placeholder hash that PasswordHasher rejects.
+     */
+    private void ensureDemoPassword(Connection conn, String email, UUID userId, String plainPassword) throws SQLException {
+        String currentHash = null;
+        try (PreparedStatement ps = conn.prepareStatement("SELECT password_hash FROM users WHERE id = ?")) {
+            ps.setObject(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+                if (rs.next())
+                    currentHash = rs.getString(1);
             }
         }
+        if (PasswordHasher.verifyPassword(plainPassword, currentHash))
+            return;
+
+        String hash = PasswordHasher.hashPassword(plainPassword);
+        String salt = hash.split("\\$")[2];
+        String sql = """
+                UPDATE users
+                SET password_hash = ?, salt = ?, email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP),
+                    is_active = TRUE, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, hash);
+            ps.setString(2, salt);
+            ps.setObject(3, userId);
+            ps.executeUpdate();
+        }
+        log.info("Repaired demo credentials for {}", email);
+    }
+
+    private static void setUuid(PreparedStatement ps, int index, UUID value) throws SQLException {
+        if (value == null)
+            ps.setNull(index, Types.OTHER);
+        else
+            ps.setObject(index, value);
+    }
+
+    private static void setDate(PreparedStatement ps, int index, LocalDate value) throws SQLException {
+        if (value == null)
+            ps.setNull(index, Types.DATE);
+        else
+            ps.setDate(index, java.sql.Date.valueOf(value));
     }
 
     private UUID getUserIdByEmail(Connection conn, String email) throws SQLException {
@@ -1052,96 +1102,42 @@ public final class DevSeedService {
         if (yassineAppId != null) {
             String intSql = """
                 INSERT INTO interviews (id, application_id, scheduled_time, status, location_or_link)
-                VALUES (?, ?, (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '2 days 14 hours') AT TIME ZONE 'Africa/Casablanca', 'CONFIRMED', 'https://meet.fitwell.ma/genomics-yassine')
-                ON CONFLICT DO NOTHING
+                SELECT ?, ?, (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '2 days 14 hours') AT TIME ZONE 'Africa/Casablanca', 'CONFIRMED', 'https://meet.fitwell.ma/genomics-yassine'
+                WHERE NOT EXISTS (SELECT 1 FROM interviews WHERE application_id = ?)
             """;
             try (PreparedStatement ps = conn.prepareStatement(intSql)) {
                 ps.setObject(1, UUID.randomUUID());
                 ps.setObject(2, yassineAppId);
+                ps.setObject(3, yassineAppId);
                 ps.executeUpdate();
             }
         }
         if (nourAppId != null) {
             String intSql = """
                 INSERT INTO interviews (id, application_id, scheduled_time, status, location_or_link)
-                VALUES (?, ?, (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '3 days 10 hours') AT TIME ZONE 'Africa/Casablanca', 'CONFIRMED', 'Faculté de Médecine et de Pharmacie de Fès, Salle 204')
-                ON CONFLICT DO NOTHING
+                SELECT ?, ?, (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '3 days 10 hours') AT TIME ZONE 'Africa/Casablanca', 'CONFIRMED', 'Faculté de Médecine et de Pharmacie de Fès, Salle 204'
+                WHERE NOT EXISTS (SELECT 1 FROM interviews WHERE application_id = ?)
             """;
             try (PreparedStatement ps = conn.prepareStatement(intSql)) {
                 ps.setObject(1, UUID.randomUUID());
                 ps.setObject(2, nourAppId);
+                ps.setObject(3, nourAppId);
                 ps.executeUpdate();
             }
         }
         if (hamzaAppId != null) {
             String intSql = """
                 INSERT INTO interviews (id, application_id, scheduled_time, status, location_or_link)
-                VALUES (?, ?, (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '4 days 16 hours') AT TIME ZONE 'Africa/Casablanca', 'PROPOSED', 'Proposed video call link')
-                ON CONFLICT DO NOTHING
+                SELECT ?, ?, (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '4 days 16 hours') AT TIME ZONE 'Africa/Casablanca', 'PROPOSED', 'Proposed video call link'
+                WHERE NOT EXISTS (SELECT 1 FROM interviews WHERE application_id = ?)
             """;
             try (PreparedStatement ps = conn.prepareStatement(intSql)) {
                 ps.setObject(1, UUID.randomUUID());
                 ps.setObject(2, hamzaAppId);
+                ps.setObject(3, hamzaAppId);
                 ps.executeUpdate();
             }
         }
 
-        // 5. Seed Views for current month (420 views for high-performing offers, 5 views for microbiome)
-        String viewCountSql = "SELECT COUNT(*) FROM offer_views v JOIN offers o ON v.offer_id = o.id WHERE o.lab_id = ?";
-        int currentViews = 0;
-        try (PreparedStatement ps = conn.prepareStatement(viewCountSql)) {
-            ps.setObject(1, genomicsLabId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) currentViews = rs.getInt(1);
-            }
-        }
-        if (currentViews < 50) {
-            String insertViewSql = "INSERT INTO offer_views (id, offer_id, student_id, viewed_at, ip_hash) VALUES (?, ?, ?, CURRENT_TIMESTAMP - (? * INTERVAL '1 hour'), ?)";
-            try (PreparedStatement ps = conn.prepareStatement(insertViewSql)) {
-                for (int i = 0; i < 420; i++) {
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, i % 2 == 0 ? offer4Id : singleCellOfferId);
-                    ps.setObject(3, null);
-                    ps.setInt(4, i % 400);
-                    ps.setString(5, "hash-view-" + i);
-                    ps.addBatch();
-                    if (i % 100 == 0) ps.executeBatch();
-                }
-                ps.executeBatch();
-            }
-            // 5 views for microbiome offer
-            try (PreparedStatement ps = conn.prepareStatement(insertViewSql)) {
-                for (int i = 0; i < 5; i++) {
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, microbiomeOfferId);
-                    ps.setObject(3, null);
-                    ps.setInt(4, i * 20);
-                    ps.setString(5, "hash-microbiome-" + i);
-                    ps.executeUpdate();
-                }
-            }
-        }
-
-        // 6. Seed Application Events for SHORTLISTED (9 events in current month)
-        String eventCountSql = "SELECT COUNT(*) FROM application_events ae JOIN applications a ON ae.application_id = a.id JOIN offers o ON a.offer_id = o.id WHERE o.lab_id = ? AND ae.to_status = 'SHORTLISTED'";
-        int currentEvents = 0;
-        try (PreparedStatement ps = conn.prepareStatement(eventCountSql)) {
-            ps.setObject(1, genomicsLabId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) currentEvents = rs.getInt(1);
-            }
-        }
-        if (currentEvents < 5 && yassineAppId != null) {
-            String insEvt = "INSERT INTO application_events (id, application_id, from_status, to_status, note, created_at) VALUES (?, ?, 'SENT', 'SHORTLISTED', 'Demo candidate shortlisted', CURRENT_TIMESTAMP - (? * INTERVAL '2 days'))";
-            try (PreparedStatement ps = conn.prepareStatement(insEvt)) {
-                for (int i = 0; i < 9; i++) {
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, yassineAppId);
-                    ps.setInt(3, i);
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
-        }
     }
 }

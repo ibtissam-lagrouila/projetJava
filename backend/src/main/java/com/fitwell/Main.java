@@ -174,9 +174,13 @@ public final class Main {
             router.get("/api/lab/dashboard", labHandler::getDashboard, labGuard);
             router.post("/api/lab/shortlist", labHandler::shortlistCandidates, labGuard);
             router.get("/api/lab/offers", labHandler::getOffers, labGuard);
+            router.get("/api/lab/offers/{id}", labHandler::getOffer, labGuard);
             router.post("/api/lab/offers", labHandler::createOffer, labGuard);
+            router.put("/api/lab/offers/{id}", labHandler::updateOffer, labGuard);
 
             router.get("/api/lab/candidates", labHandler::getCandidates, labGuard);
+            router.get("/api/lab/interviews", labHandler::getInterviews, labGuard);
+            router.put("/api/lab/interviews/{id}/confirm", labHandler::confirmInterview, labGuard);
             router.put("/api/lab/applications/{id}/status", labHandler::updateApplicationStatus, labGuard);
 
             RoleGuardMiddleware adminGuard = new RoleGuardMiddleware(Role.ADMIN);

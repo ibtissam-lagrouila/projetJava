@@ -211,7 +211,7 @@ export const LabDashboardPage: React.FC = () => {
       >
         {/* Open offers */}
         <button
-          onClick={() => navigate('/lab/post-offer')}
+          onClick={() => navigate('/lab/offers')}
           className="text-left p-5 rounded-2xl bg-[#EADBC8] border border-[#D8C4AC] hover:bg-[#E3D2BE] hover:shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#791E2D]"
         >
           <div className="text-xs font-medium text-[#66554D]">Open offers</div>
@@ -220,7 +220,7 @@ export const LabDashboardPage: React.FC = () => {
 
         {/* New applicants */}
         <button
-          onClick={() => navigate('/lab/candidates?filter=new')}
+          onClick={() => navigate('/lab/candidates?offerId=all&filter=new')}
           className="text-left p-5 rounded-2xl bg-[#EADBC8] border border-[#D8C4AC] hover:bg-[#E3D2BE] hover:shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#791E2D]"
         >
           <div className="text-xs font-medium text-[#66554D]">New applicants</div>
@@ -229,7 +229,7 @@ export const LabDashboardPage: React.FC = () => {
 
         {/* To review */}
         <button
-          onClick={() => navigate('/lab/candidates?status=SENT')}
+          onClick={() => navigate('/lab/candidates?offerId=all&status=SENT')}
           className="text-left p-5 rounded-2xl bg-[#EADBC8] border border-[#D8C4AC] hover:bg-[#E3D2BE] hover:shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#791E2D]"
         >
           <div className="text-xs font-medium text-[#66554D]">To review</div>
@@ -251,14 +251,15 @@ export const LabDashboardPage: React.FC = () => {
 
       {/* Main Content: 2-Column Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Top candidates to review (7 cols) */}
-        <section aria-label="Top candidates to review" className="lg:col-span-7">
+        {/* Left Column: Top candidates, then This month */}
+        <div className="lg:col-span-7 space-y-8">
+        <section aria-label="Top candidates to review">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-serif text-xl font-bold text-[#241814]">
               Top candidates to review
             </h2>
             <button
-              onClick={() => navigate('/lab/candidates')}
+              onClick={() => navigate('/lab/candidates?offerId=all')}
               className="text-xs font-semibold text-[#791E2D] hover:underline"
             >
               View all
@@ -365,8 +366,88 @@ export const LabDashboardPage: React.FC = () => {
           )}
         </section>
 
-        {/* Right Column: Fitwell suggests & This month (5 cols) */}
-        <aside aria-label="Suggestions and monthly statistics" className="lg:col-span-5 space-y-6">
+          <section aria-label="Activity this month" className="p-6 rounded-2xl bg-[#EADBC8] border border-[#D8C4AC]">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-serif text-lg font-bold text-[#241814]">This month</h3>
+              <span className="text-[11px] text-[#7A6961]">Calendar month</span>
+            </div>
+
+            {data.thisMonth.isAllZero ? (
+              <div className="text-center py-6 text-xs text-[#7A6961] italic">
+                No activity yet this month
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-[#52413A]">
+                    <span className="font-medium flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5 text-[#791E2D]" /> Views
+                    </span>
+                    <span className="font-bold text-[#241814]">{data.thisMonth.views}</span>
+                  </div>
+                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500"
+                      style={{ width: `${data.thisMonth.views === 0 ? 0 : Math.max(4, data.thisMonth.viewsPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-[#52413A]">
+                    <span className="font-medium flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5 text-[#791E2D]" /> Applied
+                    </span>
+                    <span className="font-bold text-[#241814]">{data.thisMonth.applied}</span>
+                  </div>
+                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500"
+                      style={{ width: `${data.thisMonth.applied === 0 ? 0 : Math.max(4, data.thisMonth.appliedPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-[#52413A]">
+                    <span className="font-medium flex items-center gap-1">
+                      <CheckCircle className="w-3.5 h-3.5 text-[#791E2D]" /> Shortlisted
+                    </span>
+                    <span className="font-bold text-[#241814]">{data.thisMonth.shortlisted}</span>
+                  </div>
+                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500"
+                      style={{ width: `${data.thisMonth.shortlisted === 0 ? 0 : Math.max(4, data.thisMonth.shortlistedPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-[#52413A]">
+                    <span className="font-medium flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-[#791E2D]" /> Interviews
+                    </span>
+                    <span className="font-bold text-[#241814]">{data.thisMonth.interviews}</span>
+                  </div>
+                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500"
+                      style={{ width: `${data.thisMonth.interviews === 0 ? 0 : Math.max(4, data.thisMonth.interviewsPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-[#8C7A72] pt-2 border-t border-[#D5C2AA]/60">
+                  Views are deduplicated daily per student. Individual student viewer identities are confidential and never disclosed.
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Fitwell suggests */}
+        <aside aria-label="Suggestions" className="lg:col-span-5">
           {/* Fitwell Suggests */}
           <section aria-label="Fitwell suggestions">
             <div className="flex items-center gap-1.5 mb-3 text-xs font-bold uppercase tracking-wider text-[#791E2D]">
@@ -380,7 +461,10 @@ export const LabDashboardPage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {data.suggestions.map((sug) => (
+                {[...data.suggestions].sort((a, b) => {
+                  const rank = (type: string) => type === 'SHORTLIST' ? 0 : type === 'WAITING' ? 1 : 2;
+                  return rank(a.type) - rank(b.type);
+                }).map((sug) => (
                   <div
                     key={sug.id}
                     className="p-5 rounded-2xl bg-[#791E2D] text-white shadow-sm border border-[#601622]"
@@ -412,90 +496,6 @@ export const LabDashboardPage: React.FC = () => {
                     )}
                   </div>
                 ))}
-              </div>
-            )}
-          </section>
-
-          {/* This Month Activity Bars */}
-          <section aria-label="Activity this month" className="p-6 rounded-2xl bg-[#EADBC8] border border-[#D8C4AC]">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-serif text-lg font-bold text-[#241814]">This month</h3>
-              <span className="text-[11px] text-[#7A6961]">Calendar month</span>
-            </div>
-
-            {data.thisMonth.isAllZero ? (
-              <div className="text-center py-6 text-xs text-[#7A6961] italic">
-                No activity yet this month
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                {/* Views */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs text-[#52413A]">
-                    <span className="font-medium flex items-center gap-1">
-                      <Eye className="w-3.5 h-3.5 text-[#791E2D]" /> Views
-                    </span>
-                    <span className="font-bold text-[#241814]">{data.thisMonth.views}</span>
-                  </div>
-                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
-                    <div 
-                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500" 
-                      style={{ width: `${Math.max(4, data.thisMonth.viewsPct)}%` }} 
-                    />
-                  </div>
-                </div>
-
-                {/* Applied */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs text-[#52413A]">
-                    <span className="font-medium flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-[#791E2D]" /> Applied
-                    </span>
-                    <span className="font-bold text-[#241814]">{data.thisMonth.applied}</span>
-                  </div>
-                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
-                    <div 
-                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500" 
-                      style={{ width: `${Math.max(4, data.thisMonth.appliedPct)}%` }} 
-                    />
-                  </div>
-                </div>
-
-                {/* Shortlisted */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs text-[#52413A]">
-                    <span className="font-medium flex items-center gap-1">
-                      <CheckCircle className="w-3.5 h-3.5 text-[#791E2D]" /> Shortlisted
-                    </span>
-                    <span className="font-bold text-[#241814]">{data.thisMonth.shortlisted}</span>
-                  </div>
-                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
-                    <div 
-                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500" 
-                      style={{ width: `${Math.max(4, data.thisMonth.shortlistedPct)}%` }} 
-                    />
-                  </div>
-                </div>
-
-                {/* Interviews */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs text-[#52413A]">
-                    <span className="font-medium flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-[#791E2D]" /> Interviews
-                    </span>
-                    <span className="font-bold text-[#241814]">{data.thisMonth.interviews}</span>
-                  </div>
-                  <div className="w-full bg-[#D5C2AA] h-2 rounded-full overflow-hidden">
-                    <div 
-                      className="bg-[#791E2D] h-full rounded-full transition-all duration-500" 
-                      style={{ width: `${Math.max(4, data.thisMonth.interviewsPct)}%` }} 
-                    />
-                  </div>
-                </div>
-
-                <p className="text-[10px] text-[#8C7A72] pt-2 border-t border-[#D5C2AA]/60">
-                  Views are deduplicated daily per student. Individual student viewer identities are confidential and never disclosed.
-                </p>
               </div>
             )}
           </section>
@@ -589,8 +589,9 @@ export const LabDashboardPage: React.FC = () => {
               </button>
               <button
                 onClick={() => {
+                  const applicationId = selectedCandidate.applicationId;
                   setSelectedCandidate(null);
-                  navigate('/lab/candidates?status=SENT');
+                  navigate(`/lab/candidates?offerId=all&applicationId=${applicationId}`);
                 }}
                 className="px-4 py-2 bg-[#791E2D] text-white rounded-xl text-xs font-semibold hover:bg-[#601622]"
               >

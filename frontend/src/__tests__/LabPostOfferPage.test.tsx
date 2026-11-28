@@ -93,7 +93,7 @@ describe('LabPostOfferPage', () => {
     // Check success modal appears
     await waitFor(() => {
       expect(screen.getByText('Offer published live!')).toBeInTheDocument();
-      expect(screen.getByText('View in Student Explore')).toBeInTheDocument();
+      expect(screen.getByText('View open offers')).toBeInTheDocument();
     });
   });
 

@@ -17,7 +17,6 @@ import java.sql.SQLException;
 import java.time.*;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class LabDashboardService {
 
@@ -135,7 +134,7 @@ public class LabDashboardService {
         int newApplicants = dashboardDao.countNewApplicants(labId, sevenDaysAgo);
         int toReview = dashboardDao.countToReview(labId);
         int interviewsThisWeek = dashboardDao.countInterviewsBetween(labId, weekStart, weekEnd, "CONFIRMED");
-        int awaitingConfirmation = dashboardDao.countAwaitingConfirmationInterviews(labId);
+        int awaitingConfirmation = dashboardDao.countInterviewsBetween(labId, weekStart, weekEnd, "PROPOSED");
 
         DashboardCounters counters = new DashboardCounters(
                 openOffers,
@@ -264,33 +263,42 @@ public class LabDashboardService {
                                                    List<ScoredCandidate> scoredCandidates, Instant now) throws SQLException {
         List<SuggestionItem> suggestions = new ArrayList<>();
 
-        // Rule 1: "Shortlist N candidates" — At least 3 NEW (status = SENT) candidates with score >= 80 on the same offer
-        Map<UUID, List<ScoredCandidate>> candidatesByOffer = scoredCandidates.stream()
-                .filter(c -> "SENT".equals(c.raw.status()) && c.matchPercentage != null && c.matchPercentage >= 80)
-                .collect(Collectors.groupingBy(c -> c.raw.offerId()));
+        // The three best people still waiting, across every open offer.
+        // When they are shortlisted, the next three take their place.
+        List<ScoredCandidate> bestWaiting = scoredCandidates.stream()
+                .filter(c -> ("SENT".equals(c.raw.status()) || "REVIEWED".equals(c.raw.status()))
+                        && c.matchPercentage != null)
+                .sorted((a, b) -> {
+                    int cmp = Integer.compare(b.matchPercentage, a.matchPercentage);
+                    if (cmp != 0) return cmp;
+                    return b.raw.appliedAt().compareTo(a.raw.appliedAt());
+                })
+                .limit(3)
+                .toList();
 
-        for (Map.Entry<UUID, List<ScoredCandidate>> entry : candidatesByOffer.entrySet()) {
-            List<ScoredCandidate> group = entry.getValue();
-            if (group.size() >= 3) {
-                UUID offerId = entry.getKey();
-                String offerTitle = group.get(0).raw.offerTitle();
-                List<String> names = group.stream().map(c -> c.raw.studentName().split(" ")[0]).toList();
-                String formattedNames = formatNames(names);
+        if (!bestWaiting.isEmpty()) {
+            List<String> names = bestWaiting.stream().map(c -> c.raw.studentName().split(" ")[0]).toList();
+            String formattedNames = formatNames(names);
+            boolean sameOffer = bestWaiting.stream().map(c -> c.raw.offerId()).distinct().count() == 1;
+            String description = sameOffer
+                    ? formattedNames + " fit your " + bestWaiting.get(0).raw.offerTitle().toLowerCase() + " offer best. I can invite them in one step."
+                    : formattedNames + " are the best matches still waiting, across all your offers. I can invite them in one step.";
+            String title = bestWaiting.size() == 1
+                    ? "Shortlist 1 candidate"
+                    : "Shortlist " + bestWaiting.size() + " candidates";
 
-                suggestions.add(new SuggestionItem(
-                        "shortlist-" + offerId,
-                        "SHORTLIST",
-                        "Shortlist " + group.size() + " candidates",
-                        formattedNames + " fit your " + offerTitle.toLowerCase() + " offer best. I can invite them in one step.",
-                        "Review",
-                        "MODAL_SHORTLIST",
-                        offerId,
-                        group.stream().map(c -> c.raw.applicationId()).toList(),
-                        group.stream().map(c -> c.raw.studentName()).toList(),
-                        "/lab/candidates?offerId=" + offerId + "&status=SENT"
-                ));
-                break; // One shortlist suggestion at a time
-            }
+            suggestions.add(new SuggestionItem(
+                    "shortlist-best",
+                    "SHORTLIST",
+                    title,
+                    description,
+                    "Review",
+                    "MODAL_SHORTLIST",
+                    sameOffer ? bestWaiting.get(0).raw.offerId() : null,
+                    bestWaiting.stream().map(c -> c.raw.applicationId()).toList(),
+                    bestWaiting.stream().map(c -> c.raw.studentName()).toList(),
+                    "/lab/candidates?offerId=all"
+            ));
         }
 
         // Rule 2: "N applicants are waiting" — applications in status SENT for > 5 days
@@ -308,7 +316,7 @@ public class LabDashboardService {
                     null,
                     List.of(),
                     List.of(),
-                    "/lab/candidates?status=SENT"
+                    "/lab/candidates?offerId=all&filter=waiting"
             ));
         }
 
@@ -328,7 +336,8 @@ public class LabDashboardService {
                 double threshold = 0.5 * medianViews;
 
                 for (LabOfferStats o : matureOffers) {
-                    if (o.totalViews() < threshold) {
+                    boolean noViewsAtAll = threshold == 0 && o.totalViews() == 0;
+                    if (o.totalViews() < threshold || noViewsAtAll) {
                         String missingText = findMissingFieldFactualText(o);
                         if (missingText != null) {
                             suggestions.add(new SuggestionItem(
@@ -461,6 +470,34 @@ public class LabDashboardService {
                 "Active",
                 Instant.now()
         );
+    }
+
+    public WeekInterviewsResponse getWeekInterviews(UUID labId) throws SQLException {
+        ZonedDateTime zdt = clock.instant().atZone(ZONE_ID);
+        LocalDate today = zdt.toLocalDate();
+        LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate sunday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+        Instant weekStart = monday.atStartOfDay(ZONE_ID).toInstant();
+        Instant weekEnd = sunday.plusDays(1).atStartOfDay(ZONE_ID).toInstant();
+
+        List<LabInterviewItem> interviews = dashboardDao.listInterviewsBetween(labId, weekStart, weekEnd).stream()
+                .map(row -> new LabInterviewItem(
+                        row.id(),
+                        row.applicationId(),
+                        row.studentName(),
+                        row.offerTitle(),
+                        row.scheduledTime(),
+                        row.status(),
+                        row.locationOrLink()
+                ))
+                .toList();
+        int confirmed = (int) interviews.stream().filter(i -> "CONFIRMED".equals(i.status())).count();
+        int awaiting = (int) interviews.stream().filter(i -> "PROPOSED".equals(i.status())).count();
+        return new WeekInterviewsResponse(monday, sunday, confirmed, awaiting, interviews);
+    }
+
+    public boolean confirmInterview(UUID labId, UUID interviewId) throws SQLException {
+        return dashboardDao.confirmInterview(labId, interviewId);
     }
 
     public int shortlistCandidates(UUID labId, List<UUID> applicationIds, UUID actorUserId) throws SQLException {

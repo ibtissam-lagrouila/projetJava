@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageShell } from '../../components/common/PageShell';
 import { api } from '../../services/api';
@@ -13,9 +13,32 @@ import {
   AlertCircle
 } from 'lucide-react';
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
+
+function matchesDashboardFocus(candidate: KanbanCandidateItem, filter: string, status: string): boolean {
+  if (status) {
+    return (candidate.status || '').toUpperCase() === status.toUpperCase();
+  }
+  const appliedAt = new Date(candidate.appliedAt).getTime();
+  if (filter === 'new') {
+    return Number.isFinite(appliedAt) && appliedAt >= Date.now() - SEVEN_DAYS_MS;
+  }
+  if (filter === 'waiting') {
+    return (candidate.status || '').toUpperCase() === 'SENT'
+      && Number.isFinite(appliedAt)
+      && appliedAt < Date.now() - FIVE_DAYS_MS;
+  }
+  return true;
+}
+
 export const LabCandidatesPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const offerIdParam = searchParams.get('offerId') || '';
+  const focusFilter = searchParams.get('filter') || '';
+  const statusFilter = searchParams.get('status') || '';
+  const applicationId = searchParams.get('applicationId') || '';
+  const focusActive = focusFilter === 'new' || focusFilter === 'waiting' || statusFilter.length > 0;
 
   const [data, setData] = useState<LabCandidatesResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -25,6 +48,7 @@ export const LabCandidatesPage: React.FC = () => {
   const [sortBy, setSortBy] = useState<'fit' | 'date'>('fit');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<KanbanCandidateItem | null>(null);
+  const openedApplicationId = useRef<string | null>(null);
 
   const fetchCandidates = async (offerId?: string) => {
     try {
@@ -40,15 +64,42 @@ export const LabCandidatesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchCandidates(offerIdParam);
-  }, [offerIdParam]);
+    const requestedOffer = offerIdParam || (focusFilter || statusFilter || applicationId ? 'all' : '');
+    fetchCandidates(requestedOffer);
+  }, [offerIdParam, focusFilter, statusFilter, applicationId]);
+
+  useEffect(() => {
+    if (!data || !applicationId || openedApplicationId.current === applicationId) return;
+    const all = [
+      ...(data.columns?.new || []),
+      ...(data.columns?.shortlisted || []),
+      ...(data.columns?.interview || []),
+      ...(data.columns?.decision || []),
+    ];
+    const found = all.find((candidate) => candidate.id === applicationId);
+    if (found) {
+      openedApplicationId.current = applicationId;
+      setSelectedCandidate(found);
+    }
+  }, [data, applicationId]);
+
+  const clearFocus = () => {
+    searchParams.delete('filter');
+    searchParams.delete('status');
+    searchParams.delete('applicationId');
+    setSearchParams(searchParams);
+  };
+
+  const focusLabel = focusFilter === 'new'
+    ? 'New applicants from the last 7 days'
+    : focusFilter === 'waiting'
+      ? 'Applicants waiting more than 5 days'
+      : statusFilter
+        ? 'Applications still to review'
+        : '';
 
   const handleOfferChange = (newOfferId: string) => {
-    if (newOfferId === 'all') {
-      searchParams.delete('offerId');
-    } else {
-      searchParams.set('offerId', newOfferId);
-    }
+    searchParams.set('offerId', newOfferId);
     setSearchParams(searchParams);
   };
 
@@ -57,7 +108,7 @@ export const LabCandidatesPage: React.FC = () => {
       setUpdatingId(candidateId);
       await api.updateApplicationStatus(candidateId, newStatus);
       // Refresh candidates list
-      await fetchCandidates(data?.selectedOfferId || offerIdParam);
+      await fetchCandidates(data?.selectedOfferId || offerIdParam || 'all');
     } catch (err: any) {
       alert(err?.message || 'Failed to update candidate status');
     } finally {
@@ -126,7 +177,7 @@ export const LabCandidatesPage: React.FC = () => {
                 onChange={(e) => handleOfferChange(e.target.value)}
                 className="bg-[#EFE5D5] border border-[#C5AE90] text-[#241814] text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#791E2D]"
               >
-                <option value="all">All offers ({data.counts.total})</option>
+                <option value="all">All offers ({data.offers.reduce((sum, off) => sum + (off.candidateCount || 0), 0)})</option>
                 {data.offers.map((off: LabOfferSummary) => (
                   <option key={off.offerId} value={off.offerId}>
                     {off.title} ({off.candidateCount})
@@ -154,7 +205,7 @@ export const LabCandidatesPage: React.FC = () => {
           </button>
 
           <button
-            onClick={() => fetchCandidates(data?.selectedOfferId || offerIdParam)}
+            onClick={() => fetchCandidates(data?.selectedOfferId || offerIdParam || 'all')}
             className="p-2 rounded-full bg-[#DFCAAC] hover:bg-[#D5BF9F] text-[#241814] transition"
             title="Refresh candidates"
           >
@@ -188,9 +239,26 @@ export const LabCandidatesPage: React.FC = () => {
 
       {/* 4-Column Kanban Board */}
       {data && (
+        <>
+          {focusActive && (
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-[#E2CEB0] border border-[#C5AE90] px-4 py-3">
+              <p className="text-sm font-semibold text-[#241814]">{focusLabel}</p>
+              <button
+                type="button"
+                onClick={clearFocus}
+                className="text-xs font-semibold text-[#791E2D] hover:underline"
+              >
+                Show every candidate
+              </button>
+            </div>
+          )}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
           {columnsConfig.map((col) => {
-            const sortedItems = sortItems(col.items);
+            const focusedItems = focusActive
+              ? col.items.filter((candidate) => matchesDashboardFocus(candidate, focusFilter, statusFilter))
+              : col.items;
+            const sortedItems = sortItems(focusedItems);
+            const visibleCount = focusActive ? sortedItems.length : col.count;
 
             return (
               <div
@@ -201,7 +269,7 @@ export const LabCandidatesPage: React.FC = () => {
                 <div className="flex justify-between items-center px-1 font-bold text-xs text-[#241814]">
                   <span className="font-serif text-sm">{col.title}</span>
                   <span className="bg-[#EAE0D1] text-[#791E2D] px-2 py-0.5 rounded-full text-xs font-bold border border-[#C5AE90]">
-                    {col.count}
+                    {visibleCount}
                   </span>
                 </div>
 
@@ -229,6 +297,11 @@ export const LabCandidatesPage: React.FC = () => {
                         </div>
 
                         {/* Education / Field */}
+                        {!data.selectedOfferId && (
+                          <div className="text-[11px] font-medium text-[#791E2D] line-clamp-1">
+                            {c.offerTitle}
+                          </div>
+                        )}
                         <div className="text-[11px] text-[#66554D] line-clamp-1">
                           {c.level}{c.fieldOfStudy ? `, ${c.fieldOfStudy}` : ''}
                         </div>
@@ -326,6 +399,7 @@ export const LabCandidatesPage: React.FC = () => {
             );
           })}
         </div>
+        </>
       )}
 
       {/* Candidate Details Slide-out / Modal */}

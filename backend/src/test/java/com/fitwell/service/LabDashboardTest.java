@@ -71,7 +71,7 @@ public class LabDashboardTest {
         when(dashboardDao.countNewApplicants(eq(labId), any(Instant.class))).thenReturn(18);
         when(dashboardDao.countToReview(eq(labId))).thenReturn(7);
         when(dashboardDao.countInterviewsBetween(eq(labId), any(Instant.class), any(Instant.class), eq("CONFIRMED"))).thenReturn(2);
-        when(dashboardDao.countAwaitingConfirmationInterviews(eq(labId))).thenReturn(1);
+        when(dashboardDao.countInterviewsBetween(eq(labId), any(Instant.class), any(Instant.class), eq("PROPOSED"))).thenReturn(1);
         when(dashboardDao.getMonthActivity(eq(labId), any(Instant.class), any(Instant.class)))
                 .thenReturn(new MonthStats(420, 38, 9, 4));
 
@@ -378,7 +378,50 @@ public class LabDashboardTest {
     }
 
     @Test
-    @DisplayName("14. Performance benchmark: 1000 candidates calculation finishes well under 500ms")
+    @DisplayName("14. Top candidates are ranked by match percentage, highest first")
+    void topCandidatesAreRankedByMatchDescending() throws SQLException {
+        setupValidMembership();
+
+        LocalDate today = LocalDate.of(2026, 11, 18);
+        UUID offerId = UUID.randomUUID();
+        List<SkillItem> offerSkills = List.of(
+                new SkillItem(UUID.randomUUID(), "Python", "python", true),
+                new SkillItem(UUID.randomUUID(), "Nextflow", "nextflow", true)
+        );
+
+        RawApplicationCandidate low = rankedCandidate("Sara Mansouri", List.of("statistics", "genetics"), offerId, offerSkills, today, Instant.parse("2026-11-20T10:00:00Z"));
+        RawApplicationCandidate mid = rankedCandidate("Imane Rafik", List.of("python", "statistics"), offerId, offerSkills, today, Instant.parse("2026-11-21T10:00:00Z"));
+        RawApplicationCandidate high = rankedCandidate("Hamza Kabbaj", List.of("python", "nextflow"), offerId, offerSkills, today, Instant.parse("2026-11-19T10:00:00Z"));
+
+        when(dashboardDao.getUndecidedApplications(eq(labId), any(LocalDate.class)))
+                .thenReturn(List.of(low, mid, high));
+
+        LabDashboardResponse resp = service.getDashboard(userId, "Salma", labId);
+        List<TopCandidateItem> top = resp.topCandidates();
+
+        assertEquals(3, top.size());
+        assertEquals("Hamza Kabbaj", top.get(0).studentName());
+        assertEquals("Imane Rafik", top.get(1).studentName());
+        assertEquals("Sara Mansouri", top.get(2).studentName());
+        assertTrue(top.get(0).matchPercentage() > top.get(1).matchPercentage());
+        assertTrue(top.get(1).matchPercentage() > top.get(2).matchPercentage());
+    }
+
+    private RawApplicationCandidate rankedCandidate(String name, List<String> skills, UUID offerId,
+                                                    List<SkillItem> offerSkills, LocalDate today, Instant appliedAt) {
+        StudentFullProfile profile = new StudentFullProfile(
+                UUID.randomUUID(), UUID.randomUUID(), name, "USMBA", "Master",
+                List.of("French"), List.of("Biology"), today, 6, null, true, skills, List.of()
+        );
+        return new RawApplicationCandidate(
+                UUID.randomUUID(), profile.id(), name, "Master", "USMBA",
+                "Biology", appliedAt, "SENT", JsonCodec.toJson(profile),
+                offerId, "Single-cell RNA sequencing pipeline", "Biology", today.plusMonths(1), 6, "Fès", offerSkills
+        );
+    }
+
+    @Test
+    @DisplayName("15. Performance benchmark: 1000 candidates calculation finishes well under 500ms")
     void testPerformanceWithLargeCandidateList() throws SQLException {
         setupValidMembership();
 

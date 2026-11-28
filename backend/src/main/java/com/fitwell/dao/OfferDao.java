@@ -882,13 +882,34 @@ public final class OfferDao {
     ) {}
 
     public List<LabOfferItem> findOffersByLab(UUID labId) throws SQLException {
+        return queryOffersByLab(labId, false, null);
+    }
+
+    /**
+     * Same openness rule as {@code LabDashboardDao.countOpenOffers}: published, and either
+     * still before closes_at or created within the last 60 days when closes_at is absent.
+     */
+    public List<LabOfferItem> findOpenOffersByLab(UUID labId, LocalDate today) throws SQLException {
+        if (today == null) return List.of();
+        return queryOffersByLab(labId, true, today);
+    }
+
+    private List<LabOfferItem> queryOffersByLab(UUID labId, boolean openOnly, LocalDate today) throws SQLException {
         if (labId == null) return List.of();
+        String openClause = openOnly ? """
+              AND o.status = 'PUBLISHED'
+              AND (
+                  (o.closes_at IS NOT NULL AND o.closes_at >= ?)
+                  OR (o.closes_at IS NULL AND o.created_at >= (?::timestamp - INTERVAL '60 days'))
+              )
+            """ : "";
         String sql = """
             SELECT o.id, o.title, o.domain, o.duration_months, o.start_date, o.location,
                    o.compensation_type, o.compensation_amount, o.status, o.closes_at, o.created_at,
                    (SELECT COUNT(*) FROM applications a WHERE a.offer_id = o.id) as applications_count
             FROM offers o
             WHERE o.lab_id = ?
+            """ + openClause + """
             ORDER BY o.created_at DESC
         """;
         List<LabOfferItem> list = new ArrayList<>();
@@ -897,6 +918,10 @@ public final class OfferDao {
             Map<UUID, List<SkillItem>> skillsMap = loadAllOfferSkills(conn);
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setObject(1, labId);
+                if (openOnly) {
+                    ps.setObject(2, today);
+                    ps.setObject(3, today);
+                }
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         UUID id = (UUID) rs.getObject("id");
@@ -927,5 +952,176 @@ public final class OfferDao {
             pool.release(conn);
         }
         return list;
+    }
+
+    public record LabOfferDetail(
+            UUID id,
+            String title,
+            String domain,
+            int durationMonths,
+            LocalDate startDate,
+            String location,
+            String compensationType,
+            String compensationAmount,
+            String description,
+            List<String> tasks,
+            String status,
+            List<String> skills
+    ) {}
+
+    public Optional<LabOfferDetail> findLabOfferDetail(UUID labId, UUID offerId) throws SQLException {
+        if (labId == null || offerId == null) return Optional.empty();
+        String sql = """
+            SELECT id, title, domain, duration_months, start_date, location,
+                   compensation_type, compensation_amount, description, tasks, status
+            FROM offers
+            WHERE id = ? AND lab_id = ?
+            """;
+        Connection conn = pool.acquire();
+        try {
+            Map<UUID, List<SkillItem>> skillsMap = loadAllOfferSkills(conn);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setObject(1, offerId);
+                ps.setObject(2, labId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) return Optional.empty();
+                    java.sql.Date stDate = rs.getDate("start_date");
+                    Array taskArray = rs.getArray("tasks");
+                    List<String> tasks = new ArrayList<>();
+                    if (taskArray != null) {
+                        String[] arr = (String[]) taskArray.getArray();
+                        if (arr != null) tasks.addAll(Arrays.asList(arr));
+                    }
+                    List<String> skills = skillsMap.getOrDefault(offerId, List.of())
+                            .stream().map(SkillItem::name).toList();
+                    return Optional.of(new LabOfferDetail(
+                            offerId,
+                            rs.getString("title"),
+                            rs.getString("domain"),
+                            rs.getInt("duration_months"),
+                            stDate != null ? stDate.toLocalDate() : null,
+                            rs.getString("location"),
+                            rs.getString("compensation_type"),
+                            rs.getString("compensation_amount"),
+                            rs.getString("description"),
+                            tasks,
+                            rs.getString("status"),
+                            skills
+                    ));
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+    }
+
+    public boolean updateLabOffer(UUID labId, UUID offerId, CreateLabOfferRequest req) throws SQLException {
+        if (labId == null || offerId == null || req == null) return false;
+
+        int durationMonths = 4;
+        if (req.durationMonths() != null && req.durationMonths() > 0) {
+            durationMonths = req.durationMonths();
+        } else if (req.duration() != null && !req.duration().isBlank()) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(req.duration());
+            if (m.find()) {
+                try {
+                    durationMonths = Integer.parseInt(m.group());
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+
+        LocalDate start = null;
+        if (req.startDate() != null && !req.startDate().isBlank()) {
+            try {
+                start = LocalDate.parse(req.startDate().trim());
+            } catch (Exception ignored) {
+                start = null;
+            }
+        }
+
+        String title = req.title().trim();
+        String domain = (req.domain() != null && !req.domain().isBlank()) ? req.domain().trim() : "Biology";
+        String location = (req.location() != null && !req.location().isBlank()) ? req.location().trim() : "On site";
+        String compType = (req.compensationType() != null && !req.compensationType().isBlank()) ? req.compensationType().trim() : null;
+        String compAmount = (req.compensationAmount() != null && !req.compensationAmount().isBlank()) ? req.compensationAmount().trim() : null;
+        List<String> tasks = req.tasks() != null ? req.tasks() : List.of();
+        String description = (req.description() != null && !req.description().isBlank())
+                ? req.description().trim()
+                : (!tasks.isEmpty() ? tasks.get(0) : title);
+        String status = Boolean.TRUE.equals(req.isDraft()) ? "DRAFT" : "PUBLISHED";
+
+        String sql = """
+            UPDATE offers
+            SET title = ?, domain = ?, duration_months = ?, start_date = ?, location = ?,
+                compensation_type = ?, compensation_amount = ?, description = ?, tasks = ?,
+                status = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND lab_id = ?
+            """;
+
+        Connection conn = pool.acquire();
+        try {
+            conn.setAutoCommit(false);
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, title);
+                ps.setString(2, domain);
+                ps.setInt(3, durationMonths);
+                if (start != null) ps.setDate(4, java.sql.Date.valueOf(start));
+                else ps.setNull(4, Types.DATE);
+                ps.setString(5, location);
+                ps.setString(6, compType);
+                ps.setString(7, compAmount);
+                ps.setString(8, description);
+                ps.setArray(9, conn.createArrayOf("text", tasks.toArray(new String[0])));
+                ps.setString(10, status);
+                ps.setObject(11, offerId);
+                ps.setObject(12, labId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                conn.rollback();
+                return false;
+            }
+
+            try (PreparedStatement del = conn.prepareStatement("DELETE FROM offer_skills WHERE offer_id = ?")) {
+                del.setObject(1, offerId);
+                del.executeUpdate();
+            }
+            if (req.skills() != null && !req.skills().isEmpty()) {
+                String insertSkillSql = """
+                    INSERT INTO skills (id, name, normalized_name, category)
+                    VALUES (uuid_generate_v4(), ?, ?, 'Technical')
+                    ON CONFLICT (normalized_name) DO NOTHING
+                """;
+                String linkSkillSql = """
+                    INSERT INTO offer_skills (offer_id, skill_id, is_required)
+                    SELECT ?, id, TRUE FROM skills WHERE normalized_name = ?
+                    ON CONFLICT DO NOTHING
+                """;
+                try (PreparedStatement psSkill = conn.prepareStatement(insertSkillSql);
+                     PreparedStatement psLink = conn.prepareStatement(linkSkillSql)) {
+                    for (String skillName : req.skills()) {
+                        if (skillName == null || skillName.isBlank()) continue;
+                        String trimmed = skillName.trim();
+                        String normalized = trimmed.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9+#.-]", "");
+                        if (normalized.isBlank()) normalized = trimmed.toLowerCase(Locale.ROOT);
+                        psSkill.setString(1, trimmed);
+                        psSkill.setString(2, normalized);
+                        psSkill.executeUpdate();
+                        psLink.setObject(1, offerId);
+                        psLink.setString(2, normalized);
+                        psLink.executeUpdate();
+                    }
+                }
+            }
+            conn.commit();
+            return true;
+        } catch (Exception e) {
+            conn.rollback();
+            throw new SQLException("Failed to update lab offer: " + e.getMessage(), e);
+        } finally {
+            conn.setAutoCommit(true);
+            pool.release(conn);
+        }
     }
 }

@@ -84,10 +84,11 @@ public final class LabDashboardDao {
     public int countInterviewsBetween(UUID labId, Instant start, Instant end, String status) throws SQLException {
         if (labId == null) return 0;
         String sql = """
-            SELECT COUNT(*) FROM interviews i
+            SELECT COUNT(DISTINCT a.id) FROM interviews i
             JOIN applications a ON i.application_id = a.id
             JOIN offers o ON a.offer_id = o.id
             WHERE o.lab_id = ?
+              AND a.status = 'INTERVIEW'
               AND i.status = ?
               AND i.scheduled_time >= ?
               AND i.scheduled_time < ?
@@ -166,7 +167,7 @@ public final class LabDashboardDao {
 
             int shortlisted = 0;
             String shortSql = """
-                SELECT COUNT(*) FROM application_events ae
+                SELECT COUNT(DISTINCT a.id) FROM application_events ae
                 JOIN applications a ON ae.application_id = a.id
                 JOIN offers o ON a.offer_id = o.id
                 WHERE o.lab_id = ?
@@ -184,7 +185,7 @@ public final class LabDashboardDao {
 
             int interviews = 0;
             String intSql = """
-                SELECT COUNT(*) FROM interviews i
+                SELECT COUNT(DISTINCT a.id) FROM interviews i
                 JOIN applications a ON i.application_id = a.id
                 JOIN offers o ON a.offer_id = o.id
                 WHERE o.lab_id = ?
@@ -381,6 +382,87 @@ public final class LabDashboardDao {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : 0;
             }
+        } finally {
+            pool.release(conn);
+        }
+    }
+
+    public record LabInterviewRow(
+            UUID id,
+            UUID applicationId,
+            String studentName,
+            String offerTitle,
+            Instant scheduledTime,
+            String status,
+            String locationOrLink
+    ) {}
+
+    public List<LabInterviewRow> listInterviewsBetween(UUID labId, Instant start, Instant end) throws SQLException {
+        if (labId == null) return List.of();
+        String sql = """
+            SELECT id, application_id, scheduled_time, status, location_or_link, student_name, offer_title
+            FROM (
+                SELECT DISTINCT ON (a.id)
+                       i.id, a.id AS application_id, i.scheduled_time, i.status, i.location_or_link,
+                       COALESCE(sp.full_name, u.email) AS student_name,
+                       o.title AS offer_title
+                FROM interviews i
+                JOIN applications a ON a.id = i.application_id
+                JOIN offers o ON o.id = a.offer_id
+                JOIN student_profiles sp ON sp.id = a.student_id
+                JOIN users u ON u.id = sp.user_id
+                WHERE o.lab_id = ?
+                  AND a.status = 'INTERVIEW'
+                  AND i.scheduled_time >= ?
+                  AND i.scheduled_time < ?
+                  AND i.status <> 'CANCELLED'
+                ORDER BY a.id, i.scheduled_time ASC
+            ) week_interviews
+            ORDER BY scheduled_time ASC
+            """;
+        List<LabInterviewRow> list = new ArrayList<>();
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, labId);
+            ps.setTimestamp(2, Timestamp.from(start));
+            ps.setTimestamp(3, Timestamp.from(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Timestamp when = rs.getTimestamp("scheduled_time");
+                    list.add(new LabInterviewRow(
+                            (UUID) rs.getObject("id"),
+                            (UUID) rs.getObject("application_id"),
+                            rs.getString("student_name"),
+                            rs.getString("offer_title"),
+                            when != null ? when.toInstant() : null,
+                            rs.getString("status"),
+                            rs.getString("location_or_link")
+                    ));
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+        return list;
+    }
+
+    public boolean confirmInterview(UUID labId, UUID interviewId) throws SQLException {
+        if (labId == null || interviewId == null) return false;
+        String sql = """
+            UPDATE interviews i
+            SET status = 'CONFIRMED'
+            FROM applications a
+            JOIN offers o ON o.id = a.offer_id
+            WHERE i.application_id = a.id
+              AND i.id = ?
+              AND o.lab_id = ?
+              AND i.status = 'PROPOSED'
+            """;
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, interviewId);
+            ps.setObject(2, labId);
+            return ps.executeUpdate() > 0;
         } finally {
             pool.release(conn);
         }

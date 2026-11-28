@@ -17,6 +17,8 @@ import com.fitwell.service.LabDashboardService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 public final class LabHandler {
@@ -158,8 +160,105 @@ public final class LabHandler {
             return HttpResponse.forbidden("User is not a member of any laboratory");
         }
 
-        var list = offerDao.findOffersByLab(labId);
+        boolean openOnly = "true".equalsIgnoreCase(ctx.getQueryParam("open"));
+        var list = openOnly
+                ? offerDao.findOpenOffersByLab(labId, LocalDate.now(ZoneId.of("Africa/Casablanca")))
+                : offerDao.findOffersByLab(labId);
         return HttpResponse.ok(list);
+    }
+
+    public HttpResponse getOffer(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        UUID offerId;
+        try {
+            offerId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.badRequest("Invalid offer ID");
+        }
+        var detail = offerDao.findLabOfferDetail(labId, offerId);
+        if (detail.isEmpty()) {
+            return HttpResponse.notFound("Offer not found");
+        }
+        return HttpResponse.ok(detail.get());
+    }
+
+    public HttpResponse updateOffer(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        if (!labDao.isLabApproved(labId)) {
+            return HttpResponse.forbidden("Your lab is pending approval. You cannot publish offers until verified.");
+        }
+        UUID offerId;
+        try {
+            offerId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.badRequest("Invalid offer ID");
+        }
+        CreateLabOfferRequest req = ctx.parseJsonBody(CreateLabOfferRequest.class);
+        if (req == null || req.title() == null || req.title().isBlank()) {
+            return HttpResponse.badRequest("Offer title is required");
+        }
+        boolean updated = offerDao.updateLabOffer(labId, offerId, req);
+        if (!updated) {
+            return HttpResponse.notFound("Offer not found");
+        }
+        return HttpResponse.ok(Map.of(
+                "id", offerId.toString(),
+                "message", "Offer updated successfully"
+        ));
+    }
+
+    public HttpResponse getInterviews(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        if (!labDao.isLabApproved(labId)) {
+            return HttpResponse.forbidden("Your lab request is pending approval.");
+        }
+        return HttpResponse.ok(labDashboardService.getWeekInterviews(labId));
+    }
+
+    public HttpResponse confirmInterview(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        UUID interviewId;
+        try {
+            interviewId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.badRequest("Invalid interview ID");
+        }
+        boolean confirmed = labDashboardService.confirmInterview(labId, interviewId);
+        if (!confirmed) {
+            return HttpResponse.notFound("Interview not found");
+        }
+        return HttpResponse.ok(Map.of(
+                "id", interviewId.toString(),
+                "status", "CONFIRMED"
+        ));
     }
 
     public HttpResponse getCandidates(RequestContext ctx) throws Exception {
@@ -193,7 +292,11 @@ public final class LabHandler {
         UUID activeOfferId = requestedOfferId;
         String activeOfferTitle = "All offers";
 
-        if (activeOfferId == null && !offers.isEmpty()) {
+        boolean allOffers = "all".equalsIgnoreCase(offerIdParam);
+        if (allOffers) {
+            activeOfferId = null;
+            activeOfferTitle = "All offers";
+        } else if (activeOfferId == null && !offers.isEmpty()) {
             activeOfferId = offers.get(0).offerId();
             activeOfferTitle = offers.get(0).title();
         } else if (activeOfferId != null) {

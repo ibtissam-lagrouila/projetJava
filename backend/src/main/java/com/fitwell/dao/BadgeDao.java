@@ -79,10 +79,11 @@ public final class BadgeDao {
 
             // Count interviews this week: CONFIRMED interviews during current week (Mon-Sun, Africa/Casablanca)
             String intSql = """
-                SELECT COUNT(*) FROM interviews i
+                SELECT COUNT(DISTINCT a.id) FROM interviews i
                 JOIN applications a ON i.application_id = a.id
                 JOIN offers o ON a.offer_id = o.id
                 WHERE o.lab_id = ?
+                  AND a.status = 'INTERVIEW'
                   AND i.status = 'CONFIRMED'
                   AND i.scheduled_time >= DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') AT TIME ZONE 'Africa/Casablanca'
                   AND i.scheduled_time < (DATE_TRUNC('week', CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Casablanca') + INTERVAL '7 days') AT TIME ZONE 'Africa/Casablanca'

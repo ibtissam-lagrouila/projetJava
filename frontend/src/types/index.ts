@@ -150,6 +150,55 @@ export interface LabOfferSummary {
   candidateCount: number;
 }
 
+export interface LabOpenOffer {
+  id: string;
+  title: string;
+  domain: string;
+  durationMonths: number;
+  startDate: string | null;
+  location: string;
+  compensationType: string | null;
+  compensationAmount: string | null;
+  status: string;
+  closesAt: string | null;
+  createdAt: string;
+  applicationsCount: number;
+  skills: string[];
+}
+
+export interface LabInterviewItem {
+  id: string;
+  applicationId: string;
+  studentName: string;
+  offerTitle: string;
+  scheduledTime: string;
+  status: string;
+  locationOrLink: string | null;
+}
+
+export interface LabWeekInterviews {
+  weekStart: string;
+  weekEnd: string;
+  confirmedCount: number;
+  awaitingConfirmation: number;
+  interviews: LabInterviewItem[];
+}
+
+export interface LabOfferEdit {
+  id: string;
+  title: string;
+  domain: string;
+  durationMonths: number;
+  startDate: string | null;
+  location: string;
+  compensationType: string | null;
+  compensationAmount: string | null;
+  description: string | null;
+  tasks: string[];
+  status: string;
+  skills: string[];
+}
+
 export interface KanbanColumns {
   new: KanbanCandidateItem[];
   shortlisted: KanbanCandidateItem[];

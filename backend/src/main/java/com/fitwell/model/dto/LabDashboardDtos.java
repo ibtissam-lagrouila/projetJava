@@ -1,6 +1,7 @@
 package com.fitwell.model.dto;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -87,6 +88,24 @@ public final class LabDashboardDtos {
             int appliedPct,
             int shortlistedPct,
             int interviewsPct
+    ) {}
+
+    public record LabInterviewItem(
+            UUID id,
+            UUID applicationId,
+            String studentName,
+            String offerTitle,
+            Instant scheduledTime,
+            String status,
+            String locationOrLink
+    ) {}
+
+    public record WeekInterviewsResponse(
+            LocalDate weekStart,
+            LocalDate weekEnd,
+            int confirmedCount,
+            int awaitingConfirmation,
+            List<LabInterviewItem> interviews
     ) {}
 
     public record ShortlistCandidatesRequest(

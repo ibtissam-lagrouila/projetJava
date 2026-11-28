@@ -20,6 +20,7 @@ import { StudentOnboardingAvailabilityPage } from './pages/student/StudentOnboar
 
 // Lab Space Pages
 import { LabDashboardPage } from './pages/lab/LabDashboardPage';
+import { LabOpenOffersPage } from './pages/lab/LabOpenOffersPage';
 import { LabPostOfferPage } from './pages/lab/LabPostOfferPage';
 import { LabCandidatesPage } from './pages/lab/LabCandidatesPage';
 import { LabInterviewsPage } from './pages/lab/LabInterviewsPage';
@@ -126,6 +127,7 @@ export const App: React.FC = () => {
 
             {/* Lab Routes */}
             <Route path="/lab/dashboard" element={<LabDashboardPage />} />
+            <Route path="/lab/offers" element={<LabOpenOffersPage />} />
             <Route path="/lab/post-offer" element={<LabPostOfferPage />} />
             <Route path="/lab/candidates" element={<LabCandidatesPage />} />
             <Route path="/lab/interviews" element={<LabInterviewsPage />} />

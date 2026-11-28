@@ -4,7 +4,11 @@ import com.fitwell.core.db.ConnectionPool;
 import com.fitwell.model.enums.ApplicationStatus;
 
 import java.sql.*;
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 
 public final class CandidateDao {
@@ -198,6 +202,13 @@ public final class CandidateDao {
                     psEvent.executeUpdate();
                 }
 
+                if (newStatus == ApplicationStatus.INTERVIEW) {
+                    ensureInterviewThisWeek(conn, applicationId);
+                } else if (newStatus == ApplicationStatus.DECISION_ACCEPTED
+                        || newStatus == ApplicationStatus.DECISION_REJECTED) {
+                    cancelInterviews(conn, applicationId);
+                }
+
                 conn.commit();
                 return true;
             } catch (SQLException e) {
@@ -209,5 +220,74 @@ public final class CandidateDao {
         } finally {
             pool.release(conn);
         }
+    }
+
+    private void ensureInterviewThisWeek(Connection conn, UUID applicationId) throws SQLException {
+        String existsSql = """
+            SELECT id FROM interviews
+            WHERE application_id = ? AND status <> 'CANCELLED'
+            LIMIT 1
+            """;
+        UUID existingId = null;
+        try (PreparedStatement ps = conn.prepareStatement(existsSql)) {
+            ps.setObject(1, applicationId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    existingId = (UUID) rs.getObject("id");
+                }
+            }
+        }
+        if (existingId != null) {
+            String updateSql = """
+                UPDATE interviews
+                SET status = 'PROPOSED', scheduled_time = ?
+                WHERE id = ?
+                """;
+            try (PreparedStatement ps = conn.prepareStatement(updateSql)) {
+                ps.setTimestamp(1, Timestamp.from(slotInsideCurrentWeek()));
+                ps.setObject(2, existingId);
+                ps.executeUpdate();
+            }
+            return;
+        }
+        String insertSql = """
+            INSERT INTO interviews (id, application_id, scheduled_time, status, location_or_link)
+            VALUES (?, ?, ?, 'PROPOSED', 'Set by the laboratory')
+            """;
+        try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+            ps.setObject(1, UUID.randomUUID());
+            ps.setObject(2, applicationId);
+            ps.setTimestamp(3, Timestamp.from(slotInsideCurrentWeek()));
+            ps.executeUpdate();
+        }
+    }
+
+    private void cancelInterviews(Connection conn, UUID applicationId) throws SQLException {
+        String sql = """
+            UPDATE interviews
+            SET status = 'CANCELLED'
+            WHERE application_id = ? AND status <> 'CANCELLED'
+            """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, applicationId);
+            ps.executeUpdate();
+        }
+    }
+
+    private static Instant slotInsideCurrentWeek() {
+        ZoneId zone = ZoneId.of("Africa/Casablanca");
+        ZonedDateTime now = ZonedDateTime.now(zone);
+        ZonedDateTime weekEnd = now.toLocalDate()
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .plusDays(7)
+                .atStartOfDay(zone);
+        ZonedDateTime slot = now.toLocalDate().plusDays(1).atTime(10, 0).atZone(zone);
+        if (!slot.isBefore(weekEnd)) {
+            slot = now.withSecond(0).withNano(0);
+            if (!slot.isBefore(weekEnd)) {
+                slot = weekEnd.minusMinutes(30);
+            }
+        }
+        return slot.toInstant();
     }
 }
