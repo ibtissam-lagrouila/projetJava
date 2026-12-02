@@ -156,7 +156,7 @@ public class LabDashboardService {
                     || (profile == null || profile.skills() == null || profile.skills().size() < 2);
 
             ScoreBreakdown breakdown = matchingService.computeScore(profile, offer);
-            Integer matchPct = isLimitedData ? null : breakdown.overallScore();
+            Integer matchPct = matchPercentage(app);
 
             scoredCandidates.add(new ScoredCandidate(app, profile, offer, breakdown, matchPct, isLimitedData));
         }
@@ -502,6 +502,24 @@ public class LabDashboardService {
 
     public int shortlistCandidates(UUID labId, List<UUID> applicationIds, UUID actorUserId) throws SQLException {
         return dashboardDao.shortlistApplications(labId, applicationIds, actorUserId);
+    }
+
+    /** Same match percentage as Top candidates, including people already moved out of New. */
+    public Map<UUID, Integer> matchPercentagesForLab(UUID labId) throws SQLException {
+        Map<UUID, Integer> scores = new HashMap<>();
+        for (RawApplicationCandidate app : dashboardDao.listBoardApplications(labId)) {
+            scores.put(app.applicationId(), matchPercentage(app));
+        }
+        return scores;
+    }
+
+    private Integer matchPercentage(RawApplicationCandidate app) {
+        StudentFullProfile profile = resolveStudentProfile(app);
+        OfferRecord offer = createLightOffer(app);
+        boolean isLimitedData = (offer.skills() == null || offer.skills().isEmpty())
+                || (profile == null || profile.skills() == null || profile.skills().size() < 2);
+        if (isLimitedData) return null;
+        return matchingService.computeScore(profile, offer).overallScore();
     }
 
     private String sanitizeName(String name) {

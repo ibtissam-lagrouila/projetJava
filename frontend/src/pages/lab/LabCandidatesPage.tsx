@@ -64,7 +64,7 @@ export const LabCandidatesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    const requestedOffer = offerIdParam || (focusFilter || statusFilter || applicationId ? 'all' : '');
+    const requestedOffer = offerIdParam || 'all';
     fetchCandidates(requestedOffer);
   }, [offerIdParam, focusFilter, statusFilter, applicationId]);
 
@@ -154,10 +154,10 @@ export const LabCandidatesPage: React.FC = () => {
   return (
     <PageShell
       title="Candidates"
-      subtitle="Kanban board of candidates with deterministic 'Rank by fit' scoring"
-      phase="Phase 5 (Candidates & Kanban)"
+      subtitle="Applications for your published offers, ranked by match"
+      phase="Phase 5 (Candidates)"
       pdfPage={13}
-      badgeLabel="Kanban Active"
+      showMockupLine={false}
     >
       {/* Top Header section matching design mockup */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -167,7 +167,7 @@ export const LabCandidatesPage: React.FC = () => {
           </div>
           <div className="flex items-center gap-3">
             <h1 className="font-serif text-3xl font-bold text-[#241814]">
-              {data?.selectedOfferTitle || 'Candidates Kanban'}
+              {data?.selectedOfferTitle || 'Candidates'}
             </h1>
 
             {/* Offer Selector if multiple offers exist */}
@@ -292,7 +292,7 @@ export const LabCandidatesPage: React.FC = () => {
                             {c.studentName}
                           </div>
                           <div className="text-xs font-bold text-[#791E2D] flex-shrink-0">
-                            {c.matchScore}%
+                            {c.matchScore == null ? 'Limited data' : `${c.matchScore}%`}
                           </div>
                         </div>
 
@@ -421,7 +421,7 @@ export const LabCandidatesPage: React.FC = () => {
               </div>
               <div className="flex flex-col items-end">
                 <span className="text-lg font-bold text-[#791E2D]">
-                  {selectedCandidate.matchScore}%
+                  {selectedCandidate.matchScore == null ? 'Limited data' : `${selectedCandidate.matchScore}%`}
                 </span>
                 <span className="text-[10px] text-[#806B62] uppercase tracking-wider font-semibold">
                   Match fit

@@ -137,7 +137,7 @@ export interface KanbanCandidateItem {
   fieldOfStudy: string;
   university: string;
   skills: string[];
-  matchScore: number;
+  matchScore: number | null;
   status: string;
   appliedAt: string;
   lastActivityAt: string;

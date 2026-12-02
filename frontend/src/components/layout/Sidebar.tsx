@@ -68,7 +68,7 @@ export const Sidebar: React.FC = () => {
   const getLabItems = (): NavItemConfig[] => [
     { label: 'Dashboard', path: '/lab/dashboard', icon: LayoutDashboard },
     { label: 'Post an offer', path: '/lab/post-offer', icon: PlusCircle },
-    { label: 'Candidates', path: '/lab/candidates', icon: Users, badgeKey: 'candidates' },
+    { label: 'Candidates', path: '/lab/candidates?offerId=all', icon: Users, badgeKey: 'candidates' },
     { label: 'Interviews', path: '/lab/interviews', icon: Calendar, badgeKey: 'interviews' },
   ];
 

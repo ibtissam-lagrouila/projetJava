@@ -88,6 +88,8 @@ public final class CandidateDao {
             JOIN student_profiles sp ON a.student_id = sp.id
             JOIN users u ON sp.user_id = u.id
             WHERE o.lab_id = ?
+              AND o.status = 'PUBLISHED'
+              AND a.status IN ('SENT', 'REVIEWED', 'SHORTLISTED', 'INTERVIEW', 'DECISION_ACCEPTED', 'DECISION_REJECTED')
               AND (?::uuid IS NULL OR o.id = ?::uuid)
             ORDER BY a.sent_at DESC
         """;

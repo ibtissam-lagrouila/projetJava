@@ -309,6 +309,7 @@ public final class LabHandler {
         }
 
         List<CandidateApplicationRecord> rawList = candidateDao.findCandidates(labId, activeOfferId);
+        Map<UUID, Integer> matchScores = labDashboardService.matchPercentagesForLab(labId);
 
         List<Map<String, Object>> newCol = new ArrayList<>();
         List<Map<String, Object>> shortlistedCol = new ArrayList<>();
@@ -316,7 +317,7 @@ public final class LabHandler {
         List<Map<String, Object>> decisionCol = new ArrayList<>();
 
         for (CandidateApplicationRecord r : rawList) {
-            int score = calculateFitScore(r.skills(), r.offerSkills(), r.level(), r.fieldOfStudy());
+            Integer score = matchScores.get(r.applicationId());
             Map<String, Object> card = new LinkedHashMap<>();
             card.put("id", r.applicationId().toString());
             card.put("studentId", r.studentId().toString());
@@ -338,7 +339,8 @@ public final class LabHandler {
                 case "SHORTLISTED" -> shortlistedCol.add(card);
                 case "INTERVIEW" -> interviewCol.add(card);
                 case "DECISION_ACCEPTED", "DECISION_REJECTED" -> decisionCol.add(card);
-                default -> newCol.add(card); // SENT, REVIEWED, DRAFT
+                case "SENT", "REVIEWED" -> newCol.add(card);
+                default -> { }
             }
         }
 
@@ -421,32 +423,5 @@ public final class LabHandler {
         }
         var memberships = labMemberDao.findAllByUserId(auth.getUserId());
         return memberships.isEmpty() ? null : memberships.get(0).labId();
-    }
-
-    private int calculateFitScore(List<String> studentSkills, List<String> offerSkills, String level, String field) {
-        if (offerSkills == null || offerSkills.isEmpty()) {
-            return 82;
-        }
-        Set<String> sSkills = new HashSet<>();
-        if (studentSkills != null) {
-            for (String s : studentSkills) {
-                if (s != null) sSkills.add(s.toLowerCase().trim());
-            }
-        }
-        int matched = 0;
-        for (String os : offerSkills) {
-            if (os != null && sSkills.contains(os.toLowerCase().trim())) {
-                matched++;
-            }
-        }
-        double ratio = (double) matched / Math.max(1, offerSkills.size());
-        int base = 70 + (int) Math.round(ratio * 24.0);
-        if (field != null) {
-            String fLower = field.toLowerCase();
-            if (fLower.contains("genom") || fLower.contains("bio") || fLower.contains("data") || fLower.contains("stat")) {
-                base += 4;
-            }
-        }
-        return Math.max(71, Math.min(96, base));
     }
 }

@@ -7,6 +7,7 @@ interface PageShellProps {
   phase: string;
   pdfPage: number;
   badgeLabel?: string;
+  showMockupLine?: boolean;
   children?: React.ReactNode;
 }
 
@@ -16,6 +17,7 @@ export const PageShell: React.FC<PageShellProps> = ({
   phase,
   pdfPage,
   badgeLabel,
+  showMockupLine = true,
   children,
 }) => {
   const { user } = useAuth();
@@ -25,9 +27,11 @@ export const PageShell: React.FC<PageShellProps> = ({
       {/* Top Banner / Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[#BFA789]/50">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#791E2D] mb-1">
-            Fitwell Mockup Page {pdfPage} — {phase}
-          </div>
+          {showMockupLine && (
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#791E2D] mb-1">
+              Fitwell Mockup Page {pdfPage} — {phase}
+            </div>
+          )}
           <h1 className="font-serif text-3xl md:text-4xl font-bold text-[#241814]">
             {title}
           </h1>

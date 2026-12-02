@@ -294,6 +294,68 @@ public final class LabDashboardDao {
         return list;
     }
 
+    /** Every application still shown on the candidates board, scored with the same snapshot as the dashboard. */
+    public List<RawApplicationCandidate> listBoardApplications(UUID labId) throws SQLException {
+        if (labId == null) return List.of();
+        String sql = """
+            SELECT a.id as application_id, a.student_id, COALESCE(sp.full_name, u.email) as student_name,
+                   COALESCE(sp.level, 'Master') as student_level,
+                   COALESCE(array_to_string(sp.interests, ', '), 'Science') as field_of_study,
+                   COALESCE(sp.university, 'Université') as university, a.sent_at, a.status, a.profile_snapshot_json,
+                   o.id as offer_id, o.title as offer_title, o.domain as offer_domain,
+                   o.start_date as offer_start_date, o.duration_months as offer_duration_months,
+                   o.location as offer_city
+            FROM applications a
+            JOIN offers o ON a.offer_id = o.id
+            JOIN student_profiles sp ON a.student_id = sp.id
+            JOIN users u ON sp.user_id = u.id
+            WHERE o.lab_id = ?
+              AND o.status = 'PUBLISHED'
+              AND a.status IN ('SENT', 'REVIEWED', 'SHORTLISTED', 'INTERVIEW', 'DECISION_ACCEPTED', 'DECISION_REJECTED')
+            ORDER BY a.sent_at DESC
+        """;
+
+        List<RawApplicationCandidate> list = new ArrayList<>();
+        Connection conn = pool.acquire();
+        try {
+            Map<UUID, List<SkillItem>> skillsMap = fetchOfferSkillsForLab(conn, labId);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setObject(1, labId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        UUID offerId = (UUID) rs.getObject("offer_id");
+                        List<SkillItem> skills = skillsMap.getOrDefault(offerId, List.of());
+                        Timestamp sentTs = rs.getTimestamp("sent_at");
+                        Instant sentAt = sentTs != null ? sentTs.toInstant() : Instant.now();
+                        java.sql.Date stDate = rs.getDate("offer_start_date");
+                        LocalDate offerStartDate = stDate != null ? stDate.toLocalDate() : null;
+                        list.add(new RawApplicationCandidate(
+                                (UUID) rs.getObject("application_id"),
+                                (UUID) rs.getObject("student_id"),
+                                rs.getString("student_name"),
+                                rs.getString("student_level"),
+                                rs.getString("university"),
+                                rs.getString("field_of_study"),
+                                sentAt,
+                                rs.getString("status"),
+                                rs.getString("profile_snapshot_json"),
+                                offerId,
+                                rs.getString("offer_title"),
+                                rs.getString("offer_domain"),
+                                offerStartDate,
+                                rs.getInt("offer_duration_months"),
+                                rs.getString("offer_city"),
+                                skills
+                        ));
+                    }
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+        return list;
+    }
+
     private Map<UUID, List<SkillItem>> fetchOfferSkillsForLab(Connection conn, UUID labId) throws SQLException {
         Map<UUID, List<SkillItem>> map = new HashMap<>();
         String sql = """
