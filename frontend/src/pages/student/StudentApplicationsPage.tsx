@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageShell } from '../../components/common/PageShell';
@@ -13,63 +14,163 @@ interface ApplicationItem {
   nextStepCalc: string;
   sourceName?: string;
   sourceUrl?: string;
-  sentAt?: string;
-  createdAt?: string;
+  sentAt?: string | null;
+  createdAt?: string | null;
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Brouillon',
+  SENT: 'Candidature envoyée',
+  REVIEWED: "En cours d'examen",
+  SHORTLISTED: 'Présélectionné',
+  INTERVIEW: 'Entretien',
+  DECISION_ACCEPTED: 'Candidature acceptée',
+  DECISION_REJECTED: 'Candidature refusée',
+  WITHDRAWN: 'Candidature retirée',
+};
+
+const STATUS_STYLES: Record<string, string> = {
+  DRAFT: 'bg-[#BFA789] text-[#241814]',
+  SENT: 'bg-[#2D6A4F] text-white',
+  REVIEWED: 'bg-[#0A66C2] text-white',
+  SHORTLISTED: 'bg-[#5B1421] text-white',
+  INTERVIEW: 'bg-[#791E2D] text-white',
+  DECISION_ACCEPTED: 'bg-[#2D6A4F] text-white',
+  DECISION_REJECTED: 'bg-[#9B2226] text-white',
+  WITHDRAWN: 'bg-[#66554D] text-white',
+};
+
+const formatApplicationDate = (date?: string | null): string | null => {
+  if (!date) return null;
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return null;
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(parsedDate);
+};
 
 export const StudentApplicationsPage: React.FC = () => {
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/student/applications', {
-      headers: {
-        Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
-      },
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => {
-        if (data && data.applications) {
-          setApplications(data.applications);
+    const controller = new AbortController();
+
+    const loadApplications = async () => {
+      setLoading(true);
+      setError(null);
+
+      try {
+        const token = localStorage.getItem('fitwell_token');
+
+        const headers: HeadersInit = {};
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
         }
-        setLoading(false);
-      })
-      .catch(() => {
-        setLoading(false);
-      });
+
+        const res = await fetch('/api/student/applications', {
+          headers,
+          credentials: 'include',
+          signal: controller.signal,
+        });
+
+        const data = await res.json().catch(() => null);
+
+        if (!res.ok) {
+          throw new Error(
+            data?.message ||
+            data?.error ||
+            `Impossible de charger les candidatures (HTTP ${res.status}).`
+          );
+        }
+
+        if (!data || !Array.isArray(data.applications)) {
+          throw new Error('La réponse du serveur est invalide.');
+        }
+
+        setApplications(data.applications);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return;
+        }
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Une erreur inattendue est survenue.'
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadApplications();
+
+    return () => controller.abort();
   }, []);
 
   const getStatusBadge = (status: string) => {
-    switch (status.toUpperCase()) {
-      case 'INTERVIEW':
-        return <span className="px-3 py-1 rounded-full bg-[#791E2D] text-white text-xs font-semibold">Entretien</span>;
-      case 'SENT':
-      case 'SUBMITTED':
-        return <span className="px-3 py-1 rounded-full bg-[#2D6A4F] text-white text-xs font-semibold">✓ Candidature envoyée</span>;
-      case 'REVIEWED':
-      case 'SHORTLISTED':
-        return <span className="px-3 py-1 rounded-full bg-[#0A66C2] text-white text-xs font-semibold">En cours d'examen</span>;
-      case 'DRAFT':
-        return <span className="px-3 py-1 rounded-full bg-[#BFA789] text-[#241814] text-xs font-semibold">Brouillon</span>;
-      default:
-        return <span className="px-3 py-1 rounded-full bg-[#DFCAAC] text-[#241814] border border-[#BFA789] text-xs font-semibold">{status}</span>;
-    }
+    const normalizedStatus = status?.toUpperCase().trim();
+    const label = STATUS_LABELS[normalizedStatus] || 'Statut inconnu';
+    const style =
+      STATUS_STYLES[normalizedStatus] ||
+      'bg-[#DFCAAC] text-[#241814] border border-[#BFA789]';
+
+    return (
+      <span
+        className={`px-3 py-1 rounded-full text-xs font-semibold ${style}`}
+        title={normalizedStatus || 'UNKNOWN'}
+      >
+        {label}
+      </span>
+    );
   };
 
   return (
     <PageShell
-      title="Mes Candidatures en temps réel"
-      subtitle="Suivez vos candidatures de stage, statuts et retours des recruteurs instantanément"
+      title="Mes candidatures en temps réel"
+      subtitle="Suivez vos candidatures de stage, leurs statuts et les retours des recruteurs."
       phase="Phase 4 (Applications & Assistant)"
       pdfPage={7}
-      badgeLabel="Timeline Tracked"
+      badgeLabel="Suivi des candidatures"
     >
       <div className="space-y-4">
         {loading ? (
-          <div className="p-8 text-center text-[#66554D] text-sm">Chargement de vos candidatures...</div>
+          <div className="p-8 text-center text-[#66554D] text-sm">
+            Chargement de vos candidatures...
+          </div>
+        ) : error ? (
+          <div
+            role="alert"
+            className="p-8 rounded-2xl bg-[#FCE8E6] border border-[#E6B8B3] text-center space-y-3"
+          >
+            <p className="text-sm font-semibold text-[#9B2226]">
+              Impossible de charger vos candidatures.
+            </p>
+            <p className="text-xs text-[#66554D]">{error}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-5 py-2.5 rounded-xl bg-[#5B1421] text-white text-xs font-bold hover:bg-[#791E2D] transition"
+            >
+              Réessayer
+            </button>
+          </div>
         ) : applications.length === 0 ? (
           <div className="p-8 rounded-2xl bg-[#DFCAAC] border border-[#C5AE90] text-center space-y-3">
-            <p className="text-sm text-[#241814] font-medium">Vous n'avez pas encore postulé à des offres.</p>
+            <p className="text-sm text-[#241814] font-medium">
+              Vous n'avez pas encore postulé à des offres.
+            </p>
             <Link
               to="/student/explore"
               className="inline-block px-5 py-2.5 rounded-xl bg-[#5B1421] text-white text-xs font-bold hover:bg-[#791E2D] transition shadow-xs"
@@ -78,44 +179,64 @@ export const StudentApplicationsPage: React.FC = () => {
             </Link>
           </div>
         ) : (
-          applications.map((app) => (
-            <div
-              key={app.id}
-              className="p-5 rounded-2xl bg-[#DFCAAC] border border-[#C5AE90] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs hover:border-[#5B1421] transition"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-serif text-lg font-bold text-[#241814]">{app.offerTitle}</h3>
-                  {app.sourceName && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white/40 text-[#5B1421]">
-                      {app.sourceName}
-                    </span>
+          applications.map((app) => {
+            const applicationDate = formatApplicationDate(
+              app.sentAt || app.createdAt
+            );
+
+            return (
+              <div
+                key={app.id}
+                className="p-5 rounded-2xl bg-[#DFCAAC] border border-[#C5AE90] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs hover:border-[#5B1421] transition"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-serif text-lg font-bold text-[#241814]">
+                      {app.offerTitle}
+                    </h3>
+
+                    {app.sourceName && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white/40 text-[#5B1421]">
+                        {app.sourceName}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-[#66554D]">
+                    {app.labName} • {app.location}
+                    {app.durationMonths > 0
+                      ? ` • ${app.durationMonths} mois`
+                      : ''}
+                  </p>
+
+                  {applicationDate && (
+                    <p className="text-[11px] text-[#66554D]">
+                      Date de candidature : {applicationDate}
+                    </p>
+                  )}
+
+                  {app.nextStepCalc && (
+                    <p className="text-[11px] text-[#5B1421] font-medium mt-1">
+                      Prochaine étape : {app.nextStepCalc}
+                    </p>
                   )}
                 </div>
-                <p className="text-xs text-[#66554D]">
-                  {app.labName} • {app.location} {app.durationMonths > 0 ? `• ${app.durationMonths} mois` : ''}
-                </p>
-                {app.nextStepCalc && (
-                  <p className="text-[11px] text-[#5B1421] font-medium mt-1">
-                    Prochaine étape : {app.nextStepCalc}
-                  </p>
-                )}
-              </div>
 
-              <div className="flex items-center gap-3 self-end sm:self-auto">
-                {getStatusBadge(app.status)}
-                <Link
-                  to={`/student/offers/${app.offerId}`}
-                  className="px-3 py-1.5 rounded-lg bg-white/50 hover:bg-white text-xs font-medium text-[#241814] transition"
-                >
-                  Voir l'offre →
-                </Link>
+                <div className="flex items-center gap-3 self-end sm:self-auto flex-wrap">
+                  {getStatusBadge(app.status)}
+
+                  <Link
+                    to={`/student/offers/${app.offerId}`}
+                    className="px-3 py-1.5 rounded-lg bg-white/50 hover:bg-white text-xs font-medium text-[#241814] transition"
+                  >
+                    Voir l'offre →
+                  </Link>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </PageShell>
   );
 };
-
