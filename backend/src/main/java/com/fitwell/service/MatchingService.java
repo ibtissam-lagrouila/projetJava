@@ -89,7 +89,7 @@ public final class MatchingService {
 
     public ScoreBreakdown computeScore(StudentFullProfile student, OfferRecord offer, ParsedQueryResponse query) {
         ScoreBreakdown baseScore = computeScore(student, offer);
-        if (query == null || (query.rawQuery() != null && query.rawQuery().isBlank())) {
+        if (student == null || query == null || (query.rawQuery() != null && query.rawQuery().isBlank())) {
             return baseScore;
         }
 

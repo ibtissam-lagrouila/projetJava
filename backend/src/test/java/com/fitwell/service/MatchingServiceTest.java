@@ -192,5 +192,44 @@ public class MatchingServiceTest {
         assertTrue(scoreExc.overallScore() >= 90);
         assertEquals("Excellent match", scoreExc.matchLabel());
     }
+    @Test
+@DisplayName("Unauthenticated student must not receive a personalized match score from query relevance")
+void testUnauthenticatedStudentDoesNotReceivePersonalizedScoreFromQuery() {
+    LocalDate now = LocalDate.now();
+
+    OfferRecord offer = new OfferRecord(
+            UUID.randomUUID(), UUID.randomUUID(),
+            "Medical Imaging Lab", "Université Mohammed V", "Rabat",
+            "Medical Image Analysis", "Medical Imaging",
+            4, now, "Rabat", "Funded", "Paid",
+            "Work on medical images",
+            List.of("Analyze images"), 1, "PUBLISHED", "LAB_POSTED",
+            null, null, now.plusDays(20), 20,
+            List.of(new SkillItem(UUID.randomUUID(), "Python", "python", true))
+    );
+
+    ParsedQueryResponse query = new ParsedQueryResponse(
+            "I want to work on medical images in Rabat for about four months",
+            "Rabat",
+            3,
+            5,
+            "3 to 5 months",
+            List.of("Medical Imaging"),
+            List.of("Python"),
+            null,
+            List.of(
+                    new QueryPill("Rabat", "city"),
+                    new QueryPill("3 to 5 months", "duration")
+            )
+    );
+
+    ScoreBreakdown score = matchingService.computeScore(null, offer, query);
+
+    assertEquals(0, score.overallScore());
+    assertEquals("Sign in to calculate match", score.matchLabel());
+    assertEquals(0, score.skillsScore());
+    assertEquals(0, score.interestScore());
+    assertEquals(0, score.datesScore());
+}
 }
 
