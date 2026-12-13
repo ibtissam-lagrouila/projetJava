@@ -231,5 +231,68 @@ void testUnauthenticatedStudentDoesNotReceivePersonalizedScoreFromQuery() {
     assertEquals(0, score.interestScore());
     assertEquals(0, score.datesScore());
 }
+    @Test
+    @DisplayName("Python alone must not count as Data Analysis")
+    void testPythonDoesNotAutomaticallyMatchDataAnalysis() {
+        LocalDate now = LocalDate.now();
+
+        OfferRecord offer = new OfferRecord(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "Data Lab", "University", "Rabat",
+                "Data Analysis", "Data Science",
+                4, now, "Rabat", "Funded", "Paid",
+                "Analyze datasets", List.of(), 1,
+                "PUBLISHED", "LAB_POSTED",
+                null, null, now.plusDays(10), 10,
+                List.of(new SkillItem(
+                        UUID.randomUUID(), "Data Analysis", "dataanalysis", true
+                ))
+        );
+
+        StudentFullProfile student = new StudentFullProfile(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "Test Student", "University", "M1",
+                List.of(), List.of("Data Science"),
+                now, 4, null, true,
+                List.of("Python"), List.of()
+        );
+
+        ScoreBreakdown score = matchingService.computeScore(student, offer);
+
+        assertEquals(0, score.skillsScore());
+        assertEquals(1, score.gapToClose().size());
+    }
+
+    @Test
+    @DisplayName("Machine Learning alone must not automatically match Artificial Intelligence")
+    void testMachineLearningDoesNotAutomaticallyMatchAI() {
+        LocalDate now = LocalDate.now();
+
+        OfferRecord offer = new OfferRecord(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "AI Lab", "University", "Rabat",
+                "Artificial Intelligence", "AI",
+                4, now, "Rabat", "Funded", "Paid",
+                "AI research", List.of(), 1,
+                "PUBLISHED", "LAB_POSTED",
+                null, null, now.plusDays(10), 10,
+                List.of(new SkillItem(
+                        UUID.randomUUID(), "Artificial Intelligence", "ai", true
+                ))
+        );
+
+        StudentFullProfile student = new StudentFullProfile(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "Test Student", "University", "M1",
+                List.of(), List.of("AI"),
+                now, 4, null, true,
+                List.of("Machine Learning"), List.of()
+        );
+
+        ScoreBreakdown score = matchingService.computeScore(student, offer);
+
+        assertEquals(0, score.skillsScore());
+        assertEquals(1, score.gapToClose().size());
+    }
 }
 

@@ -97,6 +97,15 @@ export const StudentHomePage: React.FC = () => {
 
   const fullName = data?.studentName || 'Student';
 
+const currentHour = new Date().getHours();
+
+const greeting =
+  currentHour < 12
+    ? 'Good morning'
+    : currentHour < 18
+      ? 'Good afternoon'
+      : 'Good evening';
+
   // Do not use an email address as the student's displayed first name.
   const firstName = fullName.includes('@')
     ? 'Student'
@@ -185,7 +194,7 @@ export const StudentHomePage: React.FC = () => {
           </span>
 
           <h1 className="font-serif text-3xl md:text-4xl text-[#241814] font-normal tracking-tight">
-            Good morning, {firstName}
+            {greeting}, {firstName}
           </h1>
 
           {data && (

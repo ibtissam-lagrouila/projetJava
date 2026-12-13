@@ -147,7 +147,7 @@ describe('StudentHomePage', () => {
 
     // Check greeting with first name
     await waitFor(() => {
-      expect(screen.getByText(/Good morning, Yassine/i)).toBeInTheDocument();
+      expect(screen.getByText(/Good (morning|afternoon|evening), Yassine/i)).toBeInTheDocument();
     });
 
     // Check search placeholder and Ctrl K shortcut pill
@@ -236,7 +236,7 @@ describe('StudentHomePage', () => {
 
     // Check greeting with user's real first name
     await waitFor(() => {
-      expect(screen.getByText(/Good morning, Ibtissam/i)).toBeInTheDocument();
+      expect(screen.getByText(/Good (morning|afternoon|evening), Ibtissam/i)).toBeInTheDocument();
     });
 
     // Check empty state in "This week"
