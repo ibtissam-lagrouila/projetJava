@@ -168,7 +168,7 @@ describe('StudentHomePage', () => {
     expect(screen.getByRole('button', { name: /Start application/i })).toBeInTheDocument();
 
     // Check score number in circle & breakdown labels
-    expect(screen.getByText('96')).toBeInTheDocument();
+    expect(screen.getByText('96%', { exact: true })).toBeInTheDocument();
     expect(screen.getByText('skills')).toBeInTheDocument();
     expect(screen.getByText('interest')).toBeInTheDocument();
     expect(screen.getByText('dates')).toBeInTheDocument();
@@ -189,7 +189,7 @@ describe('StudentHomePage', () => {
     expect(screen.getByText('74%')).toBeInTheDocument();
   });
 
-  it('renders clean empty state for "This week" when user has no pending interviews', async () => {
+  it('renders clean empty state for "This week" when user has no scheduled actions', async () => {
     const mockEmptyWeeklyData = {
       studentName: 'Ibtissam Lagrouila',
       studentUniversity: 'ENSA Marrakech',
@@ -240,8 +240,8 @@ describe('StudentHomePage', () => {
     });
 
     // Check empty state in "This week"
-    expect(screen.getByText('No pending interviews this week')).toBeInTheDocument();
-    expect(screen.getByText(/When research laboratories invite you to an interview/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Explore offers/i })).toBeInTheDocument();
+    expect(screen.getByText('No scheduled actions this week')).toBeInTheDocument();
+    expect(screen.getByText(/Your upcoming interviews and other scheduled actions/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Explore offers/i }).length).toBeGreaterThan(0);
   });
 });
