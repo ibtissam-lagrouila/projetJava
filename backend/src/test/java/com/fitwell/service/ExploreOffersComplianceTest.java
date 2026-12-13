@@ -289,7 +289,14 @@ public class ExploreOffersComplianceTest {
                 "SENT", "Application submitted via Fitwell to lab recruiter",
                 "Fitwell Lab", null, Instant.now(), Instant.now()
         );
-        when(offerDao.submitApplication(studentProfileId, offerId, "My letter", false, true)).thenReturn(appItem);
+        when(offerDao.submitApplication(
+             eq(studentProfileId),
+             eq(offerId),
+             eq("My letter"),
+             eq(false),
+             eq(true),
+             anyString()
+        )).thenReturn(appItem);
 
         HttpResponse successResp = offerHandler.applyToOffer(ctx);
         assertEquals(HttpStatus.CREATED, successResp.getStatus());
