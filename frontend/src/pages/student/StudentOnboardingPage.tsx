@@ -163,7 +163,7 @@ export const StudentOnboardingPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/pdf',
-          'X-File-Name': file.name,
+          'X-File-Name': encodeURIComponent(file.name),
           'Authorization': `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
         },
         credentials: 'include',
