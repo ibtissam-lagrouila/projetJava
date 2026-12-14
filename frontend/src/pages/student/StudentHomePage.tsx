@@ -379,15 +379,33 @@ const greeting =
                         View offer
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigate(`/student/offers/${bestMatch.id}`)
-                        }
-                        className="px-5 py-2.5 rounded-lg bg-[#E8D6BF] hover:bg-[#DBC5A5] border border-[#8A3D49] text-[#241814] text-xs font-semibold transition cursor-pointer"
-                      >
-                        Start application
-                      </button>
+ <button
+  type="button"
+  onClick={() => {
+    if (bestMatch.origin === 'SOURCED' && bestMatch.sourceUrl) {
+      // Open the original application website.
+      window.open(
+        bestMatch.sourceUrl,
+        '_blank',
+        'noopener,noreferrer'
+      );
+
+      // Verify the offer link without blocking navigation.
+      fetch(`/api/student/offers/${bestMatch.id}/verify-link`, {
+        method: 'POST',
+        credentials: 'include',
+      }).catch(() => {});
+
+      return;
+    }
+
+    // Internal offers: open the Fitwell details page.
+    navigate(`/student/offers/${bestMatch.id}`);
+  }}
+  className="px-5 py-2.5 rounded-lg bg-[#E8D6BF] hover:bg-[#DBC5A5] border border-[#8A3D49] text-[#241814] text-xs font-semibold transition cursor-pointer"
+ >
+  Start application
+ </button>
                     </div>
                   </div>
 
