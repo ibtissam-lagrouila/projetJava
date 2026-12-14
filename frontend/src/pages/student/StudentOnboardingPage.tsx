@@ -144,6 +144,7 @@ export const StudentOnboardingPage: React.FC = () => {
     return null;
   }, [education, languages, skills, projects]);
 
+
   const handleFileUpload = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf')) {
       setError('Only PDF files are supported.');
@@ -163,7 +164,7 @@ export const StudentOnboardingPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/pdf',
-          'X-File-Name': file.name,
+          'X-File-Name': encodeURIComponent(file.name),
           'Authorization': `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
         },
         credentials: 'include',
@@ -176,9 +177,10 @@ export const StudentOnboardingPage: React.FC = () => {
       }
 
       const data = await res.json();
+
       setUploadedFile({
         cvId: data.cvId,
-        name: data.originalFileName,
+        name: file.name,
         sizeKb: data.fileSizeKb,
         path: data.savedStoragePath,
       });
@@ -202,6 +204,7 @@ export const StudentOnboardingPage: React.FC = () => {
       setAnalyzing(false);
     }
   };
+
 
   // Keyboard and drag/drop handlers for dropzone
   const handleDropzoneKeyDown = (e: React.KeyboardEvent) => {
