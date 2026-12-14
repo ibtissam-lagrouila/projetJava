@@ -31,11 +31,15 @@ export const StudentOnboardingPage: React.FC = () => {
   const [noTextFound, setNoTextFound] = useState<boolean>(false);
 
   // Extracted fields
-  const [education, setEducation] = useState<string>('Master 1, Data science');
-  const [editingEducation, setEditingEducation] = useState<boolean>(false);
-  const [educationInput, setEducationInput] = useState<string>('Master 1, Data science');
-  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(false);
+  const [education, setEducation] = useState<string[]>([
+    'Master 1, Data science',
+  ]);
 
+  const [newEducationInput, setNewEducationInput] = useState<string>('');
+  const [showAddEducation, setShowAddEducation] = useState<boolean>(false);
+  const [editingEducationIndex, setEditingEducationIndex] = useState<number | null>(null);
+  const [editingEducationText, setEditingEducationText] = useState<string>('');
+  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(false);
   const [university] = useState<string>('Université Hassan II de Casablanca (UH2C)');
 
   const [skills, setSkills] = useState<string[]>(['Python', 'PyTorch', 'OpenCV', 'SQL', 'Git']);
@@ -95,8 +99,13 @@ export const StudentOnboardingPage: React.FC = () => {
               });
 
               if (parsed.education !== undefined) {
-                setEducation(parsed.education);
-                setEducationInput(parsed.education);
+                const educationData = Array.isArray(parsed.education)
+                  ? parsed.education
+                  : parsed.education
+                    ? [parsed.education]
+                    : [];
+
+                setEducation(educationData);
               }
               if (Array.isArray(parsed.skills)) setSkills(parsed.skills);
               if (Array.isArray(parsed.languages)) setLanguages(parsed.languages);
@@ -108,15 +117,14 @@ export const StudentOnboardingPage: React.FC = () => {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Compute total real fields count: formations + compétences + langues + projets
   const fieldsReadCount = useMemo(() => {
-    const eduCount = education && education.trim().length > 0 ? 1 : 0;
+    const eduCount = education.filter((e) => e.trim().length > 0).length;
     return eduCount + skills.length + languages.length + projects.length;
   }, [education, skills, languages, projects]);
-
   // Compute "Check this" banner rule-based doubts:
   // ONLY displayed if there are real doubts: project without result, no education, no languages, or < 3 skills.
   const checkThisWarning = useMemo(() => {
@@ -124,7 +132,7 @@ export const StudentOnboardingPage: React.FC = () => {
     if (projectWithoutResult) {
       return 'Check this: one project has no result. You can add it later in the CV studio.';
     }
-    if (!education || !education.trim()) {
+    if (!education || !education.some((e) => e.trim().length > 0)) {
       return 'Check this: no education found in your CV. You can type it above.';
     }
     if (languages.length === 0) {
@@ -176,8 +184,13 @@ export const StudentOnboardingPage: React.FC = () => {
       });
 
       if (data.extracted) {
-        setEducation(data.extracted.education || '');
-        setEducationInput(data.extracted.education || '');
+        const educationData = Array.isArray(data.extracted.education)
+          ? data.extracted.education
+          : data.extracted.education
+            ? [data.extracted.education]
+            : [];
+
+        setEducation(educationData);
         setSkills(data.extracted.skills || []);
         setLanguages(data.extracted.languages || []);
         setProjects(data.extracted.projects || []);
@@ -212,6 +225,29 @@ export const StudentOnboardingPage: React.FC = () => {
   };
 
   // Pill mutations
+  const handleAddEducation = () => {
+    const trimmed = newEducationInput.trim();
+
+    if (trimmed && !education.includes(trimmed)) {
+      setEducation([...education, trimmed]);
+      setNewEducationInput('');
+      setShowAddEducation(false);
+    }
+  };
+
+  const handleRemoveEducation = (educationToRemove: string) => {
+    setEducation(education.filter((e) => e !== educationToRemove));
+  };
+
+  const handleSaveEditedEducation = (idx: number) => {
+    const trimmed = editingEducationText.trim();
+
+    if (trimmed && !education.some((e, i) => e === trimmed && i !== idx)) {
+      setEducation(education.map((e, i) => i === idx ? trimmed : e));
+      setEditingEducationIndex(null);
+      setEditingEducationText('');
+    }
+  };
   const handleRemoveSkill = (skillToRemove: string) => {
     setSkills(skills.filter((s) => s !== skillToRemove));
   };
@@ -488,75 +524,102 @@ export const StudentOnboardingPage: React.FC = () => {
             </div>
           )}
 
+
           {/* Education Section */}
           <div className="space-y-2 pb-4 border-b border-[#C5AE90]/60">
-            <div className="text-xs font-semibold text-[#66554D]">Education</div>
+            <div className="text-xs font-semibold text-[#66554D]">
+              Education
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
-              {education ? (
-                editingEducation ? (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DFCAAC] border border-[#5B1421]">
+              {education.map((e, idx) =>
+                editingEducationIndex === idx ? (
+                  <div key={idx} className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#DFCAAC] border border-[#5B1421]">
                     <input
                       type="text"
-                      value={educationInput}
-                      onChange={(e) => setEducationInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          setEducation(educationInput.trim());
-                          setEditingEducation(false);
+                      value={editingEducationText}
+                      onChange={(event) => setEditingEducationText(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          handleSaveEditedEducation(idx);
                         }
                       }}
                       className="text-xs bg-transparent focus:outline-none text-[#241814]"
                       autoFocus
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEducation(educationInput.trim());
-                        setEditingEducation(false);
-                      }}
-                      className="text-[#5B1421]"
-                    >
+                    <button type="button" onClick={() => handleSaveEditedEducation(idx)}>
                       <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => setEditingEducationIndex(null)}>
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ) : (
                   <span
+                    key={idx}
                     onClick={() => {
-                      setEducationInput(education);
-                      setEditingEducation(true);
+                      setEditingEducationIndex(idx);
+                      setEditingEducationText(e);
                     }}
-                    className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#DFCAAC] border border-[#BFA789] text-xs font-medium text-[#241814] cursor-pointer hover:border-[#5B1421]"
+                    className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#DFCAAC] border border-[#BFA789] text-xs font-medium text-[#241814] cursor-pointer"
                   >
-                    <span>{education}</span>
+                    <span>{e}</span>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEducation('');
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleRemoveEducation(e);
                       }}
-                      className="hover:text-[#5B1421]"
-                      aria-label="Remove education"
                     >
                       <X className="w-3 h-3" />
                     </button>
                   </span>
                 )
+              )}
+
+              {showAddEducation ? (
+                <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#DFCAAC] border border-[#5B1421]">
+                  <input
+                    type="text"
+                    value={newEducationInput}
+                    onChange={(event) => setNewEducationInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        handleAddEducation();
+                      }
+                    }}
+                    placeholder="Education name"
+                    className="w-32 px-1 text-xs bg-transparent focus:outline-none text-[#241814]"
+                    autoFocus
+                  />
+                  <button type="button" onClick={handleAddEducation}>
+                    <Check className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddEducation(false);
+                      setNewEducationInput('');
+                    }}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEducationInput('');
-                    setEditingEducation(true);
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-dashed border-[#8D7A68] text-xs text-[#66554D] hover:text-[#241814]"
+                  onClick={() => setShowAddEducation(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-dashed border-[#8D7A68] text-xs text-[#66554D] hover:text-[#241814] cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Add education</span>
+                  <span>Add</span>
                 </button>
               )}
             </div>
           </div>
+
 
           {/* Skills Section */}
           <div className="space-y-2 pb-4 border-b border-[#C5AE90]/60">
