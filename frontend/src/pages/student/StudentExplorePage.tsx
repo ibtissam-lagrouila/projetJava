@@ -96,6 +96,18 @@ export const StudentExplorePage: React.FC = () => {
   const [deeplinkSources, setDeeplinkSources] = useState<DeeplinkSource[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+    // A score is personalized only when the backend has actually calculated it.
+  const hasPersonalizedScore = (offer: OfferCard) => {
+    return (
+      offer.score != null &&
+      offer.score.matchLabel !== 'Sign in to calculate match' &&
+      Number.isFinite(offer.score.overallScore)
+    );
+  };
+
+  const formatScore = (value: number) => {
+    return Math.min(100, Math.max(0, value));
+  };
 
   const fetchOffers = async (searchQuery: string, sortOrder: string) => {
     setLoading(true);
@@ -405,7 +417,8 @@ export const StudentExplorePage: React.FC = () => {
       {/* Grid of Offer Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {offers.map((offer) => {
-          const scoreVal = offer.score?.overallScore ?? 0;
+          const hasScore = hasPersonalizedScore(offer);
+          const scoreVal = hasScore ? formatScore(offer.score!.overallScore) : null;
           const isDemo = offer.origin === 'DEMO';
           const isExternal = offer.origin === 'SOURCED';
           const isMayBeClosed = offer.isMayBeClosed || offer.status === 'MAY_BE_CLOSED';
@@ -450,9 +463,11 @@ export const StudentExplorePage: React.FC = () => {
                     </span>
                   </div>
 
-                  <span className="font-serif text-3xl font-normal text-[#791E2D] leading-none shrink-0">
-                    {scoreVal}
-                  </span>
+                  {hasScore && (
+                    <span className="font-serif text-3xl font-normal text-[#791E2D] leading-none shrink-0">
+                      {scoreVal}%
+                    </span>
+                  )}
                 </div>
 
                 {/* Offer Title */}

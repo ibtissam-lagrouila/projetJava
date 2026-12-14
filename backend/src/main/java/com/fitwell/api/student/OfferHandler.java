@@ -324,8 +324,16 @@ public final class OfferHandler {
             scoredOffers.add(mapRecordToCardResponse(o, score));
         }
 
-        // Sort by match score desc
-        scoredOffers.sort((a, b) -> Integer.compare(b.score().overallScore(), a.score().overallScore()));
+        // Active offers must rank before offers that may be closed.
+// Within each group, sort by match score descending.
+scoredOffers.sort(
+        Comparator.comparing(OfferCardResponse::isMayBeClosed)
+                .thenComparing(
+                        Comparator.comparingInt(
+                                (OfferCardResponse offer) -> offer.score().overallScore()
+                        ).reversed()
+                )
+);
 
         OfferCardResponse bestMatchToday = !scoredOffers.isEmpty() ? scoredOffers.get(0) : null;
         List<OfferCardResponse> recommended = scoredOffers.stream().skip(1).limit(4).collect(Collectors.toList());

@@ -192,5 +192,107 @@ public class MatchingServiceTest {
         assertTrue(scoreExc.overallScore() >= 90);
         assertEquals("Excellent match", scoreExc.matchLabel());
     }
+    @Test
+@DisplayName("Unauthenticated student must not receive a personalized match score from query relevance")
+void testUnauthenticatedStudentDoesNotReceivePersonalizedScoreFromQuery() {
+    LocalDate now = LocalDate.now();
+
+    OfferRecord offer = new OfferRecord(
+            UUID.randomUUID(), UUID.randomUUID(),
+            "Medical Imaging Lab", "Université Mohammed V", "Rabat",
+            "Medical Image Analysis", "Medical Imaging",
+            4, now, "Rabat", "Funded", "Paid",
+            "Work on medical images",
+            List.of("Analyze images"), 1, "PUBLISHED", "LAB_POSTED",
+            null, null, now.plusDays(20), 20,
+            List.of(new SkillItem(UUID.randomUUID(), "Python", "python", true))
+    );
+
+    ParsedQueryResponse query = new ParsedQueryResponse(
+            "I want to work on medical images in Rabat for about four months",
+            "Rabat",
+            3,
+            5,
+            "3 to 5 months",
+            List.of("Medical Imaging"),
+            List.of("Python"),
+            null,
+            List.of(
+                    new QueryPill("Rabat", "city"),
+                    new QueryPill("3 to 5 months", "duration")
+            )
+    );
+
+    ScoreBreakdown score = matchingService.computeScore(null, offer, query);
+
+    assertEquals(0, score.overallScore());
+    assertEquals("Sign in to calculate match", score.matchLabel());
+    assertEquals(0, score.skillsScore());
+    assertEquals(0, score.interestScore());
+    assertEquals(0, score.datesScore());
+}
+    @Test
+    @DisplayName("Python alone must not count as Data Analysis")
+    void testPythonDoesNotAutomaticallyMatchDataAnalysis() {
+        LocalDate now = LocalDate.now();
+
+        OfferRecord offer = new OfferRecord(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "Data Lab", "University", "Rabat",
+                "Data Analysis", "Data Science",
+                4, now, "Rabat", "Funded", "Paid",
+                "Analyze datasets", List.of(), 1,
+                "PUBLISHED", "LAB_POSTED",
+                null, null, now.plusDays(10), 10,
+                List.of(new SkillItem(
+                        UUID.randomUUID(), "Data Analysis", "dataanalysis", true
+                ))
+        );
+
+        StudentFullProfile student = new StudentFullProfile(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "Test Student", "University", "M1",
+                List.of(), List.of("Data Science"),
+                now, 4, null, true,
+                List.of("Python"), List.of()
+        );
+
+        ScoreBreakdown score = matchingService.computeScore(student, offer);
+
+        assertEquals(0, score.skillsScore());
+        assertEquals(1, score.gapToClose().size());
+    }
+
+    @Test
+    @DisplayName("Machine Learning alone must not automatically match Artificial Intelligence")
+    void testMachineLearningDoesNotAutomaticallyMatchAI() {
+        LocalDate now = LocalDate.now();
+
+        OfferRecord offer = new OfferRecord(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "AI Lab", "University", "Rabat",
+                "Artificial Intelligence", "AI",
+                4, now, "Rabat", "Funded", "Paid",
+                "AI research", List.of(), 1,
+                "PUBLISHED", "LAB_POSTED",
+                null, null, now.plusDays(10), 10,
+                List.of(new SkillItem(
+                        UUID.randomUUID(), "Artificial Intelligence", "ai", true
+                ))
+        );
+
+        StudentFullProfile student = new StudentFullProfile(
+                UUID.randomUUID(), UUID.randomUUID(),
+                "Test Student", "University", "M1",
+                List.of(), List.of("AI"),
+                now, 4, null, true,
+                List.of("Machine Learning"), List.of()
+        );
+
+        ScoreBreakdown score = matchingService.computeScore(student, offer);
+
+        assertEquals(0, score.skillsScore());
+        assertEquals(1, score.gapToClose().size());
+    }
 }
 

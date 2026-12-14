@@ -89,7 +89,7 @@ public final class MatchingService {
 
     public ScoreBreakdown computeScore(StudentFullProfile student, OfferRecord offer, ParsedQueryResponse query) {
         ScoreBreakdown baseScore = computeScore(student, offer);
-        if (query == null || (query.rawQuery() != null && query.rawQuery().isBlank())) {
+        if (student == null || query == null || (query.rawQuery() != null && query.rawQuery().isBlank())) {
             return baseScore;
         }
 
@@ -222,36 +222,33 @@ public final class MatchingService {
         return set;
     }
 
-    private boolean isSkillOwned(String normalizedSkill, Set<String> ownedSkills) {
+        private boolean isSkillOwned(String normalizedSkill, Set<String> ownedSkills) {
+        // Exact match
         if (ownedSkills.contains(normalizedSkill)) {
             return true;
         }
-        if (("ml".equals(normalizedSkill) && (ownedSkills.contains("machinelearning") || ownedSkills.contains("ml"))) ||
-            ("machinelearning".equals(normalizedSkill) && (ownedSkills.contains("ml") || ownedSkills.contains("machinelearning")))) {
+
+        // ML = Machine Learning
+        Set<String> mlAliases = Set.of("ml", "machinelearning");
+
+        if (mlAliases.contains(normalizedSkill)
+                && ownedSkills.stream().anyMatch(mlAliases::contains)) {
             return true;
         }
-        if (("ia".equals(normalizedSkill) || "ai".equals(normalizedSkill)) &&
-            (ownedSkills.contains("machinelearning") || ownedSkills.contains("artificialintelligence") || ownedSkills.contains("ia") || ownedSkills.contains("intelligenceartificielle"))) {
+
+        // AI = IA = Artificial Intelligence = Intelligence Artificielle
+        Set<String> aiAliases = Set.of(
+                "ai",
+                "ia",
+                "artificialintelligence",
+                "intelligenceartificielle"
+        );
+
+        if (aiAliases.contains(normalizedSkill)
+                && ownedSkills.stream().anyMatch(aiAliases::contains)) {
             return true;
         }
-        if (("artificialintelligence".equals(normalizedSkill) || "intelligenceartificielle".equals(normalizedSkill)) &&
-            (ownedSkills.contains("ia") || ownedSkills.contains("machinelearning") || ownedSkills.contains("ai"))) {
-            return true;
-        }
-        if (("analysededonnees".equals(normalizedSkill) || "dataanalysis".equals(normalizedSkill)) &&
-            (ownedSkills.contains("machinelearning") || ownedSkills.contains("ml") || ownedSkills.contains("python") || ownedSkills.contains("datascience"))) {
-            return true;
-        }
-        if (("computervision".equals(normalizedSkill) && (ownedSkills.contains("opencv") || ownedSkills.contains("computervision"))) ||
-            ("opencv".equals(normalizedSkill) && ownedSkills.contains("computervision"))) {
-            return true;
-        }
-        // Substring / token matching (e.g., "pytorch" inside "pytorch segmentation")
-        for (String owned : ownedSkills) {
-            if (owned.length() >= 4 && (owned.contains(normalizedSkill) || normalizedSkill.contains(owned))) {
-                return true;
-            }
-        }
+
         return false;
     }
 

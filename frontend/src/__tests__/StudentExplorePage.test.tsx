@@ -112,7 +112,7 @@ describe('StudentExplorePage', () => {
 
     // Verify scored offer card details
     expect(screen.getByText(/Vision models for medical imaging/i)).toBeInTheDocument();
-    expect(screen.getByText('94')).toBeInTheDocument();
+    expect(screen.getByText('94%')).toBeInTheDocument();
     expect(screen.getByText(/Posted by the lab/i)).toBeInTheDocument();
     expect(screen.getByText(/closes 1 Mar/i)).toBeInTheDocument();
   });

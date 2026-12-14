@@ -80,7 +80,7 @@ export const StudentOfferDetailPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+          Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -103,15 +103,18 @@ export const StudentOfferDetailPage: React.FC = () => {
     }
   };
 
+  
   const handleManualExternalApplied = async () => {
     if (!offer) return;
+
     setSubmittingManual(true);
+
     try {
       const res = await fetch('/api/student/applications', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+          Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -121,15 +124,24 @@ export const StudentOfferDetailPage: React.FC = () => {
           confirmed: true,
         }),
       });
-      if (res.ok) {
-        setManualTracked(true);
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || 'Failed to track external application');
       }
-    } catch {
+
       setManualTracked(true);
+    } catch (err: unknown) {
+      alert(
+        err instanceof Error
+          ? err.message
+          : 'Error tracking external application'
+      );
     } finally {
       setSubmittingManual(false);
     }
   };
+
 
   if (loading) {
     return (
@@ -170,10 +182,15 @@ export const StudentOfferDetailPage: React.FC = () => {
   const isExternal = offer.origin === 'SOURCED';
   const isDemo = offer.origin === 'DEMO';
   const score = offer.score;
-  const overall = score?.overallScore ?? 0;
-  const skillsScore = score?.skillsScore ?? 0;
-  const interestScore = score?.interestScore ?? 0;
-  const datesScore = score?.datesScore ?? 0;
+  const hasPersonalizedScore = Boolean(
+    score &&
+    score.matchLabel !== 'Sign in to calculate match' &&
+    Number.isFinite(score.overallScore)
+  );
+  const overall = hasPersonalizedScore ? score.overallScore : null;
+  const skillsScore = hasPersonalizedScore ? score.skillsScore : 0;
+  const interestScore = hasPersonalizedScore ? score.interestScore : 0;
+  const datesScore = hasPersonalizedScore ? score.datesScore : 0;
 
   return (
     <PageShell
@@ -210,58 +227,52 @@ export const StudentOfferDetailPage: React.FC = () => {
 
         {/* Hero Score Box */}
         <div className="bg-[#DFCAAC] p-6 rounded-2xl border border-[#C5AE90] grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
-          <div className="flex flex-col items-center justify-center text-center md:border-r md:border-[#C5AE90]/80 pr-4">
-            <div className="w-24 h-24 rounded-full border-4 border-[#5B1421] flex items-center justify-center font-serif text-3xl font-bold text-[#5B1421] mb-2 shadow-xs">
-              {overall}%
-            </div>
-            <div className="font-serif text-lg font-bold text-[#241814]">
-              {score?.matchLabel || 'Calculated match'}
-            </div>
-            <div className="text-[11px] text-[#66554D] italic mt-0.5">
-              Deterministic scoring
-            </div>
-          </div>
+          {hasPersonalizedScore ? (
+            <>
+              <div className="flex flex-col items-center justify-center text-center md:border-r md:border-[#C5AE90]/80 pr-4">
+                <div className="w-24 h-24 rounded-full border-4 border-[#5B1421] flex items-center justify-center font-serif text-3xl font-bold text-[#5B1421] mb-2 shadow-xs">
+                  {overall}%
+                </div>
+                <div className="font-serif text-lg font-bold text-[#241814]">
+                  {score.matchLabel}
+                </div>
+                <div className="text-[11px] text-[#66554D] italic mt-0.5">
+                  Personalized compatibility score
+                </div>
+              </div>
 
-          <div className="md:col-span-2 space-y-3.5 pl-2">
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-[#241814] mb-1">
-                <span>Skills match</span>
-                <span className="font-bold text-[#5B1421]">{skillsScore}%</span>
+              <div className="md:col-span-2 space-y-3.5 pl-2">
+                {[
+                  { label: 'Skills match', value: skillsScore },
+                  { label: 'Interest & Domain', value: interestScore },
+                  { label: 'Dates & Availability', value: datesScore },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <div className="flex justify-between text-xs font-semibold text-[#241814] mb-1">
+                      <span>{item.label}</span>
+                      <span className="font-bold text-[#5B1421]">{item.value}%</span>
+                    </div>
+                    <div className="w-full h-2.5 bg-[#C5AE90]/50 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#5B1421] rounded-full transition-all duration-500"
+                        style={{ width: `${item.value}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="w-full h-2.5 bg-[#C5AE90]/50 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#5B1421] rounded-full transition-all duration-500"
-                  style={{ width: `${skillsScore}%` }}
-                />
+            </>
+          ) : (
+            <div className="md:col-span-3 text-center py-4">
+              <div className="font-serif text-lg font-bold text-[#241814] mb-2">
+                Personalized match not available
               </div>
+              <p className="text-xs text-[#66554D] leading-relaxed">
+                Sign in with your student account and complete your profile to view
+                your compatibility score for this offer.
+              </p>
             </div>
-
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-[#241814] mb-1">
-                <span>Interest & Domain</span>
-                <span className="font-bold text-[#5B1421]">{interestScore}%</span>
-              </div>
-              <div className="w-full h-2.5 bg-[#C5AE90]/50 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#5B1421] rounded-full transition-all duration-500"
-                  style={{ width: `${interestScore}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-[#241814] mb-1">
-                <span>Dates & Availability</span>
-                <span className="font-bold text-[#5B1421]">{datesScore}%</span>
-              </div>
-              <div className="w-full h-2.5 bg-[#C5AE90]/50 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#5B1421] rounded-full transition-all duration-500"
-                  style={{ width: `${datesScore}%` }}
-                />
-              </div>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Why Fitwell picked it */}
@@ -607,7 +618,9 @@ export const StudentOfferDetailPage: React.FC = () => {
                     <p><strong>Target Offer:</strong> {offer.title}</p>
                     <p><strong>Recruiter / Lab:</strong> {offer.labName} ({offer.location})</p>
                     <p><strong>Duration:</strong> {offer.durationMonths} months</p>
-                    <p><strong>Match Score:</strong> {overall}%</p>
+                    {hasPersonalizedScore && (
+                       <p><strong>Match Score:</strong> {overall}%</p>
+                    )}
                   </div>
                   <div className="flex justify-between pt-2">
                     <button
