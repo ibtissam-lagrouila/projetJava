@@ -301,4 +301,65 @@ public class ExploreOffersComplianceTest {
         HttpResponse successResp = offerHandler.applyToOffer(ctx);
         assertEquals(HttpStatus.CREATED, successResp.getStatus());
     }
+    @Test
+@DisplayName("Home ranks active offers before offers that may be closed")
+void testStudentHomeRanksActiveOffersBeforeMayBeClosed() throws Exception {
+    UUID studentUserId = UUID.randomUUID();
+    UUID studentProfileId = UUID.randomUUID();
+
+    User studentUser = new User(
+            studentUserId, "student@fitwell.ma", "hash", "salt",
+            Role.STUDENT, Instant.now(), true, Instant.now(), Instant.now()
+    );
+    AuthContext auth = new AuthContext(studentUser, null, null);
+
+    StudentFullProfile profile = new StudentFullProfile(
+            studentProfileId, studentUserId, "Hanae Test", "UM6P", "Master 1",
+            List.of("French"), List.of("AI"), LocalDate.now(), 4,
+            null, true, List.of("Python"), List.of()
+    );
+
+    OfferRecord activeOffer = createSampleRecord(
+            UUID.randomUUID(), "LAB_POSTED", "PUBLISHED",
+            LocalDate.of(2026, 12, 31), null, null, "Lab A", null
+    );
+
+    OfferRecord uncertainOffer = createSampleRecord(
+            UUID.randomUUID(), "SOURCED", "MAY_BE_CLOSED",
+            null, null, null, "External", "https://example.com/expired"
+    );
+
+    when(studentProfileDao.findFullProfileByUserId(studentUserId))
+            .thenReturn(Optional.of(profile));
+    when(offerDao.getApplicationCountsForStudent(studentProfileId))
+            .thenReturn(Map.of("total", 0, "inReview", 0, "interview", 0));
+    when(offerDao.findPublishedOffers())
+            .thenReturn(List.of(uncertainOffer, activeOffer));
+    when(offerDao.getWeeklyActionsForStudent(studentProfileId))
+            .thenReturn(List.of());
+
+    when(matchingService.computeScore(profile, uncertainOffer))
+            .thenReturn(new ScoreBreakdown(95, "Excellent match", 95, 95, 95, "Why", List.of(), List.of()));
+    when(matchingService.computeScore(profile, activeOffer))
+            .thenReturn(new ScoreBreakdown(60, "Good match", 60, 60, 60, "Why", List.of(), List.of()));
+
+    RequestContext ctx = mock(RequestContext.class);
+    when(ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE)).thenReturn(auth);
+
+    HttpResponse response = offerHandler.getStudentHome(ctx);
+
+    assertEquals(HttpStatus.OK, response.getStatus());
+
+    String json = new String(response.getBody(), StandardCharsets.UTF_8);
+    Map<String, Object> body = JsonCodec.fromJson(json, Map.class);
+
+    Map<String, Object> bestMatch = (Map<String, Object>) body.get("bestMatchToday");
+    assertEquals(activeOffer.id().toString(), bestMatch.get("id"));
+    assertEquals(false, bestMatch.get("isMayBeClosed"));
+
+    List<Map<String, Object>> recommended =
+            (List<Map<String, Object>>) body.get("recommendedOffers");
+    assertEquals(uncertainOffer.id().toString(), recommended.get(0).get("id"));
+    assertEquals(true, recommended.get(0).get("isMayBeClosed"));
+}
 }
