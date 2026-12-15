@@ -20,6 +20,7 @@ export const StudentSettingsPage: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/student/profile', {
@@ -29,8 +30,21 @@ export const StudentSettingsPage: React.FC = () => {
       credentials: 'include',
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (data) => {
         if (data) {
+          if (data.photoPath) {
+            const photoRes = await fetch('/api/student/profile/photo', {
+              headers: {
+                Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
+              },
+              credentials: 'include',
+            });
+
+            if (photoRes.ok) {
+              const blob = await photoRes.blob();
+              setPhotoPreview(URL.createObjectURL(blob));
+            }
+          }
           if (data.fullName) setFullName(data.fullName);
           if (data.university) {
             if (MOROCCAN_UNIVERSITIES.includes(data.university)) {
@@ -46,7 +60,7 @@ export const StudentSettingsPage: React.FC = () => {
           if (typeof data.aiAssistanceEnabled === 'boolean') setAiEnabled(data.aiAssistanceEnabled);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -103,6 +117,17 @@ export const StudentSettingsPage: React.FC = () => {
 
   const handlePhotoUpload = async (file: File) => {
     setError(null);
+    setMessage(null);
+
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Image size must not exceed 2MB.');
+      return;
+    }
+
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+      setError('Only JPEG and PNG images are supported.');
+      return;
+    }
     try {
       const buffer = await file.arrayBuffer();
       const res = await fetch('/api/student/profile/photo', {
@@ -120,6 +145,10 @@ export const StudentSettingsPage: React.FC = () => {
         throw new Error(data.message || 'Failed to upload photo');
       }
       setMessage('Profile photo updated.');
+      setPhotoPreview((previous) => {
+        if (previous) URL.revokeObjectURL(previous);
+        return URL.createObjectURL(file);
+      });
     } catch (err: any) {
       setError(err.message || 'Error uploading photo');
     }
@@ -196,9 +225,8 @@ export const StudentSettingsPage: React.FC = () => {
         <div className="space-y-1">
           <button
             onClick={() => setActiveTab('account')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${
-              activeTab === 'account' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-            }`}
+            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'account' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
+              }`}
           >
             <UserIcon className="w-4 h-4" />
             <span>Account</span>
@@ -206,9 +234,8 @@ export const StudentSettingsPage: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('ai')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${
-              activeTab === 'ai' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-            }`}
+            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'ai' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
+              }`}
           >
             <Bot className="w-4 h-4" />
             <span>AI assistant</span>
@@ -216,9 +243,8 @@ export const StudentSettingsPage: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('notifications')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${
-              activeTab === 'notifications' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-            }`}
+            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'notifications' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
+              }`}
           >
             <Bell className="w-4 h-4" />
             <span>Notifications</span>
@@ -226,9 +252,8 @@ export const StudentSettingsPage: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('appearance')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${
-              activeTab === 'appearance' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-            }`}
+            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'appearance' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
+              }`}
           >
             <Palette className="w-4 h-4" />
             <span>Appearance</span>
@@ -236,9 +261,8 @@ export const StudentSettingsPage: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('privacy')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${
-              activeTab === 'privacy' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-            }`}
+            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'privacy' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
+              }`}
           >
             <Shield className="w-4 h-4" />
             <span>Privacy and data</span>
@@ -348,8 +372,16 @@ export const StudentSettingsPage: React.FC = () => {
               {/* Profile Photo Card matching Page 10 */}
               <div className="bg-[#E2CEB0] p-6 rounded-2xl border border-[#C5AE90] flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-full bg-[#5B1421] text-white flex items-center justify-center font-bold text-sm">
-                    YB
+                  <div className="w-12 h-12 rounded-full overflow-hidden bg-[#5B1421] text-white flex items-center justify-center font-bold text-sm">
+                    {photoPreview ? (
+                      <img
+                        src={photoPreview}
+                        alt="Profile"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      'YB'
+                    )}
                   </div>
                   <div>
                     <h3 className="font-semibold text-sm text-[#241814]">Profile photo</h3>

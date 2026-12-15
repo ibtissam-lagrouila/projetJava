@@ -1,20 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { 
-  Home, 
-  Compass, 
-  Send, 
-  MessageSquare, 
-  FileText, 
-  Sliders, 
-  LayoutDashboard, 
-  PlusCircle, 
-  Users, 
-  Calendar, 
-  Activity, 
-  Globe, 
-  CheckCircle, 
-  ShieldCheck, 
+import {
+  Home,
+  Compass,
+  Send,
+  MessageSquare,
+  FileText,
+  Sliders,
+  LayoutDashboard,
+  PlusCircle,
+  Users,
+  Calendar,
+  Activity,
+  Globe,
+  CheckCircle,
+  ShieldCheck,
   Cpu,
   LogOut
 } from 'lucide-react';
@@ -34,10 +34,26 @@ export const Sidebar: React.FC = () => {
   const navigate = useNavigate();
   const [badges, setBadges] = useState<Badges>({});
   const [labMeta, setLabMeta] = useState<{ labName: string; city: string; role: string } | null>(null);
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) {
       api.getBadges().then(setBadges);
+      if (user.role === 'STUDENT') {
+        fetch('/api/student/profile/photo', {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
+          },
+          credentials: 'include',
+        })
+          .then(async (res) => {
+            if (!res.ok) return;
+
+            const blob = await res.blob();
+            setProfilePhoto(URL.createObjectURL(blob));
+          })
+          .catch((err) => console.error('Failed to load profile photo:', err));
+      }
       if (user.role === 'LAB') {
         api.getLabDashboard().then((data) => {
           if (data && data.labName) {
@@ -148,10 +164,9 @@ export const Sidebar: React.FC = () => {
                 key={item.path}
                 to={item.path}
                 className={({ isActive }) =>
-                  `flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#721B2B] text-white shadow-sm'
-                      : 'text-[#EFE7D8]/80 hover:bg-[#681927] hover:text-white'
+                  `flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive
+                    ? 'bg-[#721B2B] text-white shadow-sm'
+                    : 'text-[#EFE7D8]/80 hover:bg-[#681927] hover:text-white'
                   }`
                 }
               >
@@ -173,13 +188,23 @@ export const Sidebar: React.FC = () => {
         </nav>
       </div>
 
+
       {/* Bottom Profile Card */}
       <div className="p-3">
         <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#4A101B] border border-[#681927]">
           <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-9 h-9 rounded-full bg-[#791E2D] flex items-center justify-center font-semibold text-xs text-[#F5EFEB] shrink-0 border border-[#8B2E3D]">
-              {getInitials(user.fullName)}
+            <div className="w-9 h-9 rounded-full overflow-hidden bg-[#791E2D] flex items-center justify-center font-semibold text-xs text-[#F5EFEB] shrink-0 border border-[#8B2E3D]">
+              {profilePhoto ? (
+                <img
+                  src={profilePhoto}
+                  alt="Profile"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                getInitials(user.fullName)
+              )}
             </div>
+
             <div className="flex flex-col truncate">
               <span className="text-xs font-semibold text-[#F5EFEB] truncate leading-tight">
                 {user.fullName || user.email}
@@ -199,6 +224,7 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
       </div>
+
     </aside>
   );
 };

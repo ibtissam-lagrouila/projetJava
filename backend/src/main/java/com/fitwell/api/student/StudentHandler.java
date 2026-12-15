@@ -11,6 +11,9 @@ import com.fitwell.service.StudentService.*;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public final class StudentHandler {
 
@@ -24,13 +27,26 @@ public final class StudentHandler {
 
     public HttpResponse uploadCv(RequestContext ctx) throws Exception {
         AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+
         byte[] pdfBytes = ctx.getBody(5 * 1024 * 1024); // 5MB limit
+
         String originalFileName = ctx.getHeader("X-File-Name");
-        if (originalFileName == null || originalFileName.isBlank()) {
+
+        if (originalFileName != null && !originalFileName.isBlank()) {
+            originalFileName = java.net.URLDecoder.decode(
+                    originalFileName,
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } else {
             originalFileName = "CV.pdf";
         }
 
-        CvUploadResponse response = studentService.handleCvUpload(auth.getUserId(), originalFileName, pdfBytes, uploadDir, ctx.getClientIp());
+        CvUploadResponse response = studentService.handleCvUpload(
+                auth.getUserId(),
+                originalFileName,
+                pdfBytes,
+                uploadDir,
+                ctx.getClientIp());
+
         return HttpResponse.ok(response);
     }
 
@@ -93,8 +109,8 @@ public final class StudentHandler {
                 List<String> languages,
                 List<String> interests,
                 String availabilityStart,
-                int availabilityDurationMonths
-        ) {}
+                int availabilityDurationMonths) {
+        }
 
         UpdateProfileReq req = ctx.parseJsonBody(UpdateProfileReq.class);
         LocalDate start = req.availabilityStart() != null ? LocalDate.parse(req.availabilityStart()) : null;
@@ -108,15 +124,15 @@ public final class StudentHandler {
                 req.interests() != null ? req.interests() : List.of(),
                 start,
                 req.availabilityDurationMonths(),
-                ctx.getClientIp()
-        );
+                ctx.getClientIp());
 
         return HttpResponse.ok(Map.of("message", "Profile updated successfully"));
     }
 
     public HttpResponse toggleAiAssistance(RequestContext ctx) throws Exception {
         AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-        record AiToggleReq(boolean enabled) {}
+        record AiToggleReq(boolean enabled) {
+        }
         AiToggleReq req = ctx.parseJsonBody(AiToggleReq.class);
         studentService.setAiAssistance(auth.getUserId(), req.enabled(), ctx.getClientIp());
         return HttpResponse.ok(Map.of("enabled", req.enabled()));
@@ -128,6 +144,41 @@ public final class StudentHandler {
         String contentType = ctx.getHeader("Content-Type");
         String path = studentService.updateProfilePhoto(auth.getUserId(), photoBytes, contentType, uploadDir);
         return HttpResponse.ok(Map.of("message", "Photo uploaded successfully", "path", path));
+    }
+
+    public HttpResponse getProfilePhoto(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+
+        var profile = studentService.getProfile(auth.getUserId());
+        String photoPath = profile.photoPath();
+
+        if (photoPath == null || photoPath.isBlank()) {
+            return HttpResponse.notFound("Profile photo not found");
+        }
+
+        Path photoDir = Paths.get(uploadDir, "photos").toAbsolutePath().normalize();
+
+        String fileName = Paths.get(photoPath).getFileName().toString();
+        Path photoFile = photoDir.resolve(fileName).normalize();
+
+        if (!photoFile.startsWith(photoDir) || !Files.exists(photoFile)) {
+            return HttpResponse.notFound("Profile photo not found");
+        }
+
+        String contentType = Files.probeContentType(photoFile);
+
+        if (!"image/jpeg".equals(contentType) && !"image/png".equals(contentType)) {
+            return HttpResponse.badRequest("Unsupported image type");
+        }
+
+        byte[] imageBytes = Files.readAllBytes(photoFile);
+
+        return HttpResponse.builder()
+                .status(HttpStatus.OK)
+                .header("Content-Type", contentType)
+                .header("Cache-Control", "no-cache")
+                .body(imageBytes)
+                .build();
     }
 
     public HttpResponse exportData(RequestContext ctx) throws Exception {
@@ -146,4 +197,3 @@ public final class StudentHandler {
                 .build();
     }
 }
-
