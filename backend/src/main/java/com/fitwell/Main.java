@@ -34,7 +34,8 @@ public final class Main {
         log.info("Starting Fitwell Research Matching Platform (Java 21 SE pure)...");
 
         int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
-        String trustedProxiesEnv = System.getenv().getOrDefault("TRUSTED_PROXIES", "127.0.0.1,172.16.0.0/12,172.18.0.0/16");
+        String trustedProxiesEnv = System.getenv().getOrDefault("TRUSTED_PROXIES",
+                "127.0.0.1,172.16.0.0/12,172.18.0.0/16");
         Set<String> trustedProxies = new HashSet<>(Arrays.asList(trustedProxiesEnv.split(",")));
 
         DatabaseConfig dbConfig = DatabaseConfig.fromEnv();
@@ -72,33 +73,30 @@ public final class Main {
             String uploadDir = System.getenv().getOrDefault("UPLOAD_DIR", "./uploads");
             AuditService auditService = new AuditService(auditLogDao);
             AuthService authService = new AuthService(
-                    userDao, sessionDao, studentProfileDao, labDao, labMemberDao, allowedUniversityDao, auditService
-            );
+                    userDao, sessionDao, studentProfileDao, labDao, labMemberDao, allowedUniversityDao, auditService);
             CvExtractorService cvExtractorService = new CvExtractorService();
-            StudentService studentService = new StudentService(studentProfileDao, sessionDao, cvExtractorService, auditService);
+            StudentService studentService = new StudentService(studentProfileDao, sessionDao, cvExtractorService,
+                    auditService);
             MatchingService matchingService = new MatchingService();
             QueryParserService queryParserService = new QueryParserService();
-            LabDashboardService labDashboardService = new LabDashboardService(labDashboardDao, labMemberDao, labDao, matchingService);
+            LabDashboardService labDashboardService = new LabDashboardService(labDashboardDao, labMemberDao, labDao,
+                    matchingService);
 
             RobotsTxtService robotsTxtService = new RobotsTxtService();
             CareerPageExtractor careerPageExtractor = new CareerPageExtractor();
             CareerPageCrawlerService crawlerService = new CareerPageCrawlerService(
-                    sourceDao, validationDao, offerDao, robotsTxtService, careerPageExtractor
-            );
+                    sourceDao, validationDao, offerDao, robotsTxtService, careerPageExtractor);
 
             // Handlers
             AuthHandler authHandler = new AuthHandler(authService, labDao, studentProfileDao, allowedUniversityDao);
             StudentHandler studentHandler = new StudentHandler(studentService, uploadDir);
             com.fitwell.api.student.OfferHandler offerHandler = new com.fitwell.api.student.OfferHandler(
-                    offerDao, studentProfileDao, matchingService, queryParserService, sourceDao
-            );
+                    offerDao, studentProfileDao, matchingService, queryParserService, sourceDao);
             SourceHandler sourceHandler = new SourceHandler(
-                    sourceDao, validationDao, offerDao, robotsTxtService, crawlerService
-            );
+                    sourceDao, validationDao, offerDao, robotsTxtService, crawlerService);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
             com.fitwell.api.lab.LabHandler labHandler = new com.fitwell.api.lab.LabHandler(
-                    labDashboardService, labMemberDao, labDao, offerDao, candidateDao
-            );
+                    labDashboardService, labMemberDao, labDao, offerDao, candidateDao);
 
             // Router & Middlewares
             Router router = new Router();
@@ -111,8 +109,7 @@ public final class Main {
             router.get("/api/health", ctx -> HttpResponse.ok(Map.of(
                     "status", "UP",
                     "runtime", "Java 21 SE Pure",
-                    "timestamp", java.time.Instant.now().toString()
-            )));
+                    "timestamp", java.time.Instant.now().toString())));
 
             // Auth routes
             RateLimitMiddleware rateLimiter = new RateLimitMiddleware(userDao);
@@ -153,6 +150,7 @@ public final class Main {
             router.put("/api/student/profile", studentHandler::updateProfile, studentGuard);
             router.put("/api/student/settings/ai", studentHandler::toggleAiAssistance, studentGuard);
             router.post("/api/student/profile/photo", studentHandler::uploadPhoto, studentGuard);
+            router.get("/api/student/profile/photo", studentHandler::getProfilePhoto, studentGuard);
             router.get("/api/student/export-data", studentHandler::exportData, studentGuard);
             router.delete("/api/student/account", studentHandler::deleteAccount, studentGuard);
 
@@ -166,7 +164,8 @@ public final class Main {
             router.post("/api/student/applications", offerHandler::applyToOffer, studentGuard);
             router.get("/api/student/applications", offerHandler::getMyApplications, studentGuard);
 
-            // Protected role-based route placeholders (tested in Phase 1A authorization tests)
+            // Protected role-based route placeholders (tested in Phase 1A authorization
+            // tests)
             router.get("/api/student/dashboard", ctx -> HttpResponse.ok(Map.of("message", "Welcome to Student Space")),
                     new RoleGuardMiddleware(Role.STUDENT));
 
@@ -192,7 +191,8 @@ public final class Main {
             router.post("/api/admin/sources", sourceHandler::createSource, adminGuard);
             router.put("/api/admin/sources/{id}", sourceHandler::updateSource, adminGuard);
             router.post("/api/admin/sources/check-robots", sourceHandler::checkRobots, adminGuard);
-            router.post("/api/admin/sources/{id}/check-robots", sourceHandler::checkRobotsForExistingSource, adminGuard);
+            router.post("/api/admin/sources/{id}/check-robots", sourceHandler::checkRobotsForExistingSource,
+                    adminGuard);
             router.post("/api/admin/sources/test-sample", sourceHandler::testSample, adminGuard);
             router.put("/api/admin/sources/{id}/allow", sourceHandler::toggleAllow, adminGuard);
             router.post("/api/admin/sources/{id}/crawl", sourceHandler::crawlSource, adminGuard);
@@ -207,7 +207,8 @@ public final class Main {
                 return HttpResponse.ok(Map.of("status", "APPROVED", "labId", labId.toString()));
             }, adminGuard);
 
-            // Nightly scheduled job for allowed sources & offer liveness check (runs in background)
+            // Nightly scheduled job for allowed sources & offer liveness check (runs in
+            // background)
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
             scheduler.scheduleAtFixedRate(() -> {
                 log.info("Starting nightly automated sourcing run for allowed sources...");
@@ -230,7 +231,8 @@ public final class Main {
             router.get("/api/lab/applications/{id}", ctx -> {
                 String appId = ctx.getPathParam("id");
                 // In demo test: only application matching specific owned ID is accessible;
-                // others return 404 (Not Found) to avoid disclosing existence of other candidates
+                // others return 404 (Not Found) to avoid disclosing existence of other
+                // candidates
                 if ("app-belonging-to-other-lab".equals(appId)) {
                     return HttpResponse.notFound("Candidate not found");
                 }
@@ -255,4 +257,3 @@ public final class Main {
         }
     }
 }
-
