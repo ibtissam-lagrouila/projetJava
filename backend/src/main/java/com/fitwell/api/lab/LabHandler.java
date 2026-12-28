@@ -7,6 +7,7 @@ import com.fitwell.core.security.AuthContext;
 import com.fitwell.dao.CandidateDao;
 import com.fitwell.dao.CandidateDao.CandidateApplicationRecord;
 import com.fitwell.dao.CandidateDao.OfferSummary;
+import com.fitwell.dao.InterviewDao;
 import com.fitwell.dao.LabDao;
 import com.fitwell.dao.LabMemberDao;
 import com.fitwell.dao.OfferDao;
@@ -30,17 +31,23 @@ public final class LabHandler {
     private final LabDao labDao;
     private final OfferDao offerDao;
     private final CandidateDao candidateDao;
+    private final InterviewDao interviewDao;
 
     public LabHandler(LabDashboardService labDashboardService, LabMemberDao labMemberDao, LabDao labDao, OfferDao offerDao) {
-        this(labDashboardService, labMemberDao, labDao, offerDao, null);
+        this(labDashboardService, labMemberDao, labDao, offerDao, null, null);
     }
 
     public LabHandler(LabDashboardService labDashboardService, LabMemberDao labMemberDao, LabDao labDao, OfferDao offerDao, CandidateDao candidateDao) {
+        this(labDashboardService, labMemberDao, labDao, offerDao, candidateDao, null);
+    }
+
+    public LabHandler(LabDashboardService labDashboardService, LabMemberDao labMemberDao, LabDao labDao, OfferDao offerDao, CandidateDao candidateDao, InterviewDao interviewDao) {
         this.labDashboardService = labDashboardService;
         this.labMemberDao = labMemberDao;
         this.labDao = labDao;
         this.offerDao = offerDao;
         this.candidateDao = candidateDao;
+        this.interviewDao = interviewDao;
     }
 
     public HttpResponse getDashboard(RequestContext ctx) throws Exception {
@@ -221,6 +228,39 @@ public final class LabHandler {
         ));
     }
 
+    public HttpResponse deleteOffer(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        var membershipOpt = labMemberDao.findByUserAndLab(auth.getUserId(), labId);
+        if (membershipOpt.isEmpty()) {
+            return HttpResponse.notFound("Lab not found");
+        }
+        if (!labDao.isLabApproved(labId)) {
+            return HttpResponse.forbidden("Your lab is pending approval. You cannot delete offers until verified.");
+        }
+        UUID offerId;
+        try {
+            offerId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.badRequest("Invalid offer ID");
+        }
+        boolean deleted = offerDao.deleteLabOffer(labId, offerId);
+        if (!deleted) {
+            return HttpResponse.notFound("Offer not found");
+        }
+        log.info("Lab {} deleted offer {}", labId, offerId);
+        return HttpResponse.ok(Map.of(
+                "id", offerId.toString(),
+                "message", "Offer deleted successfully"
+        ));
+    }
+
     public HttpResponse getInterviews(RequestContext ctx) throws Exception {
         AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
         if (auth == null || auth.user() == null) {
@@ -297,8 +337,12 @@ public final class LabHandler {
             activeOfferId = null;
             activeOfferTitle = "All offers";
         } else if (activeOfferId == null && !offers.isEmpty()) {
-            activeOfferId = offers.get(0).offerId();
-            activeOfferTitle = offers.get(0).title();
+            OfferSummary preferred = offers.stream()
+                    .filter(o -> o.candidateCount() > 0)
+                    .findFirst()
+                    .orElse(offers.get(0));
+            activeOfferId = preferred.offerId();
+            activeOfferTitle = preferred.title();
         } else if (activeOfferId != null) {
             for (OfferSummary o : offers) {
                 if (o.offerId().equals(activeOfferId)) {
@@ -409,6 +453,99 @@ public final class LabHandler {
                 "id", appId.toString(),
                 "status", newStatus.name(),
                 "message", "Status updated successfully to " + newStatus.name()
+        ));
+    }
+
+    public HttpResponse getCandidateDetail(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+
+        String appIdStr = ctx.getPathParam("id");
+        UUID appId;
+        try {
+            appId = UUID.fromString(appIdStr);
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.badRequest("Invalid candidate application ID format");
+        }
+
+        if (interviewDao == null) {
+            return HttpResponse.notFound("Candidate application not found");
+        }
+
+        var detailOpt = interviewDao.getCandidateReviewDetail(labId, appId);
+        if (detailOpt.isEmpty()) {
+            return HttpResponse.notFound("Candidate application not found");
+        }
+
+        return HttpResponse.ok(detailOpt.get());
+    }
+
+    public HttpResponse inviteCandidate(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+
+        UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
+        if (labId == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+
+        String appIdStr = ctx.getPathParam("id");
+        UUID appId;
+        try {
+            appId = UUID.fromString(appIdStr);
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.badRequest("Invalid application ID");
+        }
+
+        record InviteReq(String scheduledTime, String locationOrLink, String notes) {}
+        InviteReq req = ctx.parseJsonBody(InviteReq.class);
+
+        java.time.Instant schedTime = null;
+        if (req != null && req.scheduledTime() != null && !req.scheduledTime().isBlank()) {
+            try {
+                schedTime = java.time.Instant.parse(req.scheduledTime());
+            } catch (Exception e) {
+                // If local datetime string without Z, attempt parse
+                try {
+                    schedTime = java.time.LocalDateTime.parse(req.scheduledTime()).atZone(java.time.ZoneId.of("Africa/Casablanca")).toInstant();
+                } catch (Exception ignored) {}
+            }
+        }
+        if (schedTime == null) {
+            schedTime = java.time.Instant.now().plusSeconds(86400 * 3); // 3 days in advance default
+        }
+
+        String link = req != null && req.locationOrLink() != null && !req.locationOrLink().isBlank()
+                ? req.locationOrLink()
+                : "https://meet.fitwell.ma/genomics-interview";
+        String notes = req != null ? req.notes() : null;
+
+        if (interviewDao == null) {
+            return HttpResponse.badRequest("Interview service unavailable");
+        }
+
+        UUID intId = interviewDao.scheduleInterview(labId, appId, schedTime, link, notes, auth.getUserId());
+        if (intId == null) {
+            return HttpResponse.notFound("Candidate application not found");
+        }
+
+        return HttpResponse.ok(Map.of(
+                "interviewId", intId.toString(),
+                "applicationId", appId.toString(),
+                "status", "INTERVIEW",
+                "interviewStatus", "PROPOSED",
+                "scheduledTime", schedTime.toString(),
+                "locationOrLink", link,
+                "message", "Candidate invited to interview successfully"
         ));
     }
 

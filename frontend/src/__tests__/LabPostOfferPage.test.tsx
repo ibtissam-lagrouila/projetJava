@@ -16,6 +16,10 @@ vi.mock('../services/api', () => ({
       message: 'Offer published successfully',
     }),
     getLabOffers: vi.fn().mockResolvedValue([]),
+    deleteLabOffer: vi.fn().mockResolvedValue({
+      id: 'offer-to-delete',
+      message: 'Offer deleted successfully',
+    }),
   },
 }));
 
@@ -115,5 +119,43 @@ describe('LabPostOfferPage', () => {
     fireEvent.keyDown(addInput, { key: 'Enter', code: 'Enter' });
 
     expect(screen.getByText('Docker')).toBeInTheDocument();
+  });
+
+  it('opens confirmation modal and deletes an offer when confirmed', async () => {
+    (api.getLabOffers as any).mockResolvedValueOnce([
+      {
+        id: 'offer-to-delete',
+        title: 'Temporary Offer',
+        domain: 'Bioinformatics',
+        durationMonths: 4,
+        location: 'Fès',
+        compensationType: 'Paid',
+        status: 'PUBLISHED',
+        closesAt: '2027-02-01',
+        applicationsCount: 2,
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <LabPostOfferPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Temporary Offer')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Delete offer Temporary Offer/i }));
+
+    expect(screen.getByText('Delete this offer?')).toBeInTheDocument();
+    expect(screen.getByText(/has 2 applicant\(s\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm delete/i }));
+
+    await waitFor(() => {
+      expect(api.deleteLabOffer).toHaveBeenCalledWith('offer-to-delete', 'lab-123');
+      expect(screen.queryByText('Temporary Offer')).not.toBeInTheDocument();
+    });
   });
 });

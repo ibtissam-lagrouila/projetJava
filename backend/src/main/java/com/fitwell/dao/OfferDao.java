@@ -103,9 +103,7 @@ public final class OfferDao {
         LocalDate fortyFiveDaysAgo = today.minusDays(45);
         Instant fifteenMinutesAgo = Instant.now(clock).minus(Duration.ofMinutes(15));
 
-        String originFilter = includeDemo
-                ? "('LAB_POSTED', 'INTERNAL', 'DEMO')"
-                : "('LAB_POSTED', 'INTERNAL')";
+        String originFilter = "('LAB_POSTED', 'INTERNAL')";
 
         String sql = String.format("""
             SELECT o.id, o.lab_id, COALESCE(l.name, o.employer, 'Research Partner') AS lab_name,
@@ -118,7 +116,7 @@ public final class OfferDao {
             LEFT JOIN labs l ON o.lab_id = l.id
             LEFT JOIN sources s ON o.source_id = s.id
             WHERE (
-                -- (a) Internal & Demo offers
+                -- (a) Internal lab-posted offers (DEMO offers excluded)
                 (
                     o.origin IN %s
                     AND o.status IN ('PUBLISHED', 'ACTIVE')
@@ -1121,6 +1119,19 @@ public final class OfferDao {
             throw new SQLException("Failed to update lab offer: " + e.getMessage(), e);
         } finally {
             conn.setAutoCommit(true);
+            pool.release(conn);
+        }
+    }
+
+    public boolean deleteLabOffer(UUID labId, UUID offerId) throws SQLException {
+        if (labId == null || offerId == null) return false;
+        String sql = "DELETE FROM offers WHERE id = ? AND lab_id = ?";
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, offerId);
+            ps.setObject(2, labId);
+            return ps.executeUpdate() > 0;
+        } finally {
             pool.release(conn);
         }
     }

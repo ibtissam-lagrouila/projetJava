@@ -195,9 +195,31 @@ class ApiService {
     return data;
   }
 
-  async getLabInterviews(): Promise<LabWeekInterviews> {
+  async deleteLabOffer(offerId: string, labId?: string): Promise<{ id: string; message: string }> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
+    const res = await fetch(`/api/lab/offers/${encodeURIComponent(offerId)}`, {
+      method: 'DELETE',
+      headers,
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || 'Failed to delete offer';
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async getLabInterviews(labId?: string): Promise<LabWeekInterviews> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
     const res = await fetch('/api/lab/interviews', {
-      headers: this.getHeaders(),
+      headers,
       credentials: 'include',
       cache: 'no-store',
     });
@@ -255,6 +277,46 @@ class ApiService {
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const msg = data?.error || data?.message || `HTTP ${res.status}: Failed to update candidate status`;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async getCandidateDetail(applicationId: string, labId?: string): Promise<any> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
+    const res = await fetch(`/api/lab/candidates/${encodeURIComponent(applicationId)}`, {
+      headers,
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || `HTTP ${res.status}: Failed to load candidate details`;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async inviteCandidateToInterview(
+    applicationId: string,
+    payload: { scheduledTime?: string; locationOrLink?: string; notes?: string },
+    labId?: string
+  ): Promise<any> {
+    const headers = this.getHeaders();
+    if (labId) {
+      headers['X-Lab-Id'] = labId;
+    }
+    const res = await fetch(`/api/lab/candidates/${encodeURIComponent(applicationId)}/invite`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error || data?.message || `HTTP ${res.status}: Failed to invite candidate`;
       throw new Error(msg);
     }
     return data;

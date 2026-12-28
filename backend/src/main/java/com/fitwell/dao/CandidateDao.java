@@ -50,7 +50,7 @@ public final class CandidateDao {
             LEFT JOIN applications a ON o.id = a.offer_id
             WHERE o.lab_id = ? AND o.status = 'PUBLISHED'
             GROUP BY o.id, o.title, o.created_at
-            ORDER BY o.created_at DESC
+            ORDER BY candidate_count DESC, o.created_at DESC
         """;
         List<OfferSummary> list = new ArrayList<>();
         Connection conn = pool.acquire();

@@ -456,16 +456,17 @@ public final class LabDashboardDao {
             String offerTitle,
             Instant scheduledTime,
             String status,
-            String locationOrLink
+            String locationOrLink,
+            String preparationNotes
     ) {}
 
     public List<LabInterviewRow> listInterviewsBetween(UUID labId, Instant start, Instant end) throws SQLException {
         if (labId == null) return List.of();
         String sql = """
-            SELECT id, application_id, scheduled_time, status, location_or_link, student_name, offer_title
+            SELECT id, application_id, scheduled_time, status, location_or_link, preparation_notes, student_name, offer_title
             FROM (
                 SELECT DISTINCT ON (a.id)
-                       i.id, a.id AS application_id, i.scheduled_time, i.status, i.location_or_link,
+                       i.id, a.id AS application_id, i.scheduled_time, i.status, i.location_or_link, i.preparation_notes,
                        COALESCE(sp.full_name, u.email) AS student_name,
                        o.title AS offer_title
                 FROM interviews i
@@ -498,7 +499,8 @@ public final class LabDashboardDao {
                             rs.getString("offer_title"),
                             when != null ? when.toInstant() : null,
                             rs.getString("status"),
-                            rs.getString("location_or_link")
+                            rs.getString("location_or_link"),
+                            rs.getString("preparation_notes")
                     ));
                 }
             }

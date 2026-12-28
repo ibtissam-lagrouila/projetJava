@@ -82,9 +82,7 @@ export const StudentExplorePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialQuery =
-    searchParams.get('q') ||
-    'I want to work on medical images in Rabat for about four months';
+  const initialQuery = searchParams.get('q') || '';
 
   const [query, setQuery] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<'bestMatch' | 'closesSoon'>('bestMatch');
@@ -96,6 +94,7 @@ export const StudentExplorePage: React.FC = () => {
   const [deeplinkSources, setDeeplinkSources] = useState<DeeplinkSource[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const activeRequestRef = React.useRef<AbortController | null>(null);
     // A score is personalized only when the backend has actually calculated it.
   const hasPersonalizedScore = (offer: OfferCard) => {
     return (
@@ -110,6 +109,12 @@ export const StudentExplorePage: React.FC = () => {
   };
 
   const fetchOffers = async (searchQuery: string, sortOrder: string) => {
+    if (activeRequestRef.current) {
+      activeRequestRef.current.abort();
+    }
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
@@ -121,6 +126,7 @@ export const StudentExplorePage: React.FC = () => {
 
       const res = await fetch(`/api/student/offers?${params.toString()}`, {
         credentials: 'include',
+        signal: controller.signal,
       });
       if (!res.ok) {
         throw new Error('Failed to load offers from server');
@@ -135,25 +141,53 @@ export const StudentExplorePage: React.FC = () => {
       if (data.externalSourcesMissingReason) {
         setExternalSourcesMissingReason(data.externalSourcesMissingReason);
       }
-      if (data.parsedQuery) {
-        setParsedQuery(data.parsedQuery);
-      }
+      setParsedQuery(searchQuery.trim() && data.parsedQuery ? data.parsedQuery : null);
     } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Error loading offers');
     } finally {
-      setLoading(false);
+      if (activeRequestRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
+  // Real-time search as the user types (debounced) + initial load + sort changes
   useEffect(() => {
-    fetchOffers(query, sortBy);
+    const trimmed = query.trim();
+    const timer = window.setTimeout(() => {
+      setSearchParams(trimmed ? { q: trimmed } : {}, { replace: true });
+      fetchOffers(trimmed, sortBy);
+    }, trimmed === initialQuery.trim() ? 0 : 200);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortBy]);
+  }, [query, sortBy]);
+
+  useEffect(() => {
+    return () => {
+      if (activeRequestRef.current) {
+        activeRequestRef.current.abort();
+      }
+    };
+  }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSearchParams(query.trim() ? { q: query.trim() } : {});
-    fetchOffers(query, sortBy);
+    const trimmed = query.trim();
+    setSearchParams(trimmed ? { q: trimmed } : {}, { replace: true });
+    fetchOffers(trimmed, sortBy);
+  };
+
+  const handleClearSearch = () => {
+    setQuery('');
+    setParsedQuery(null);
+    setSearchParams({}, { replace: true });
+    fetchOffers('', sortBy);
   };
 
   const removePill = (pillToRemove: QueryPill) => {
@@ -246,9 +280,20 @@ export const StudentExplorePage: React.FC = () => {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tell Fitwell what you want (e.g. medical images in Rabat for about four months)..."
-              className="w-full bg-transparent text-[#F5EFEB] text-base md:text-lg font-normal placeholder-[#DFCAAC]/50 focus:outline-none border-b border-white/15 pb-3 transition"
+              placeholder="Search by offer title, skill, city or describe what you want..."
+              className="w-full bg-transparent text-[#F5EFEB] text-base md:text-lg font-normal placeholder-[#DFCAAC]/50 focus:outline-none border-b border-white/15 pb-3 pr-8 transition"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="absolute right-0 top-1 text-[#DFCAAC]/70 hover:text-white text-xl leading-none px-2"
+                aria-label="Clear search"
+                title="Clear search"
+              >
+                ×
+              </button>
+            )}
           </div>
         </form>
 
@@ -396,7 +441,7 @@ export const StudentExplorePage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs">
             <button
               type="button"
-              onClick={() => handleExampleClick('internship')}
+              onClick={handleClearSearch}
               className="px-3 py-1.5 rounded-lg bg-[#5B1421] text-white font-medium hover:bg-[#791E2D] transition"
             >
               Show all available offers

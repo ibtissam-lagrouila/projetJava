@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { PageShell } from '../../components/common/PageShell';
 import { api } from '../../services/api';
 import { KanbanCandidateItem, LabCandidatesResponse, LabOfferSummary } from '../../types';
@@ -33,6 +33,7 @@ function matchesDashboardFocus(candidate: KanbanCandidateItem, filter: string, s
 }
 
 export const LabCandidatesPage: React.FC = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const offerIdParam = searchParams.get('offerId') || '';
   const focusFilter = searchParams.get('filter') || '';
@@ -284,7 +285,7 @@ export const LabCandidatesPage: React.FC = () => {
                       <div
                         key={c.id}
                         className="bg-[#EFE5D5] p-3.5 rounded-xl border border-[#C5AE90] shadow-sm hover:border-[#791E2D] hover:shadow-md transition flex flex-col gap-2 cursor-pointer group"
-                        onClick={() => setSelectedCandidate(c)}
+                        onClick={() => navigate(`/lab/candidates/${c.id}`)}
                       >
                         {/* Candidate Name & Match percentage */}
                         <div className="flex justify-between items-start gap-2">

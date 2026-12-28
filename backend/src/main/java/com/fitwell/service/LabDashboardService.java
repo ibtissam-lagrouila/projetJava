@@ -485,10 +485,12 @@ public class LabDashboardService {
                         row.id(),
                         row.applicationId(),
                         row.studentName(),
+                        getInitials(row.studentName()),
                         row.offerTitle(),
                         row.scheduledTime(),
                         row.status(),
-                        row.locationOrLink()
+                        row.locationOrLink(),
+                        row.preparationNotes()
                 ))
                 .toList();
         int confirmed = (int) interviews.stream().filter(i -> "CONFIRMED".equals(i.status())).count();
