@@ -20,8 +20,10 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public final class OfferHandler {
@@ -133,6 +135,10 @@ public final class OfferHandler {
             String srcNameLower = (offer.sourceName() != null ? offer.sourceName() : "").toLowerCase(Locale.ROOT);
             if (deeplinkNames.contains(srcNameLower) || "DEEPLINK".equalsIgnoreCase(offer.origin())) {
                 continue; // DEEPLINK sources never produce offer cards
+            }
+
+            if (freeQuery != null && !freeQuery.isBlank() && !matchesSearchQuery(offer, freeQuery, parsedQuery)) {
+                continue;
             }
 
             ScoreBreakdown score = matchingService.computeScore(profile, offer, parsedQuery);
@@ -251,6 +257,140 @@ public final class OfferHandler {
         }
 
         return HttpResponse.ok(resp);
+    }
+
+    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+    private static final Set<String> SEARCH_STOP_WORDS = Set.of(
+            "i", "me", "my", "want", "to", "work", "on", "in", "for", "about", "around",
+            "a", "an", "the", "of", "with", "and", "or", "at", "looking", "need", "find",
+            "month", "months", "mois", "one", "two", "three", "four", "five", "six",
+            "seven", "eight", "nine", "ten", "eleven", "twelve",
+            "je", "veux", "un", "une", "des", "le", "la", "les", "de", "du", "d", "l",
+            "en", "au", "aux", "pour", "sur", "dans", "avec", "et", "ou", "vers",
+            "environ", "moi", "cherche", "rechercher", "trouver", "deux", "trois",
+            "quatre", "cinq", "sept", "huit", "neuf", "dix", "onze", "douze"
+    );
+    private static final Map<String, Set<String>> CITY_ALIASES = Map.of(
+            "casablanca", Set.of("casablanca", "casa"),
+            "fes", Set.of("fes", "fez"),
+            "tangier", Set.of("tangier", "tanger"),
+            "marrakech", Set.of("marrakech", "marrakesh"),
+            "kenitra", Set.of("kenitra")
+    );
+
+    static String normalizeSearchText(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String nfd = Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        String stripped = COMBINING_MARKS.matcher(nfd).replaceAll("");
+        return stripped.replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
+    static boolean matchesSearchQuery(OfferRecord offer, String freeQuery, ParsedQueryResponse parsedQuery) {
+        String normalizedQuery = normalizeSearchText(freeQuery);
+        if (normalizedQuery.isEmpty()) {
+            return true;
+        }
+
+        // 1. City filter when a Moroccan city was recognized
+        Set<String> consumedCityTokens = new HashSet<>();
+        if (parsedQuery != null && parsedQuery.city() != null && !parsedQuery.city().isBlank()) {
+            String cityKey = normalizeSearchText(parsedQuery.city());
+            Set<String> aliases = CITY_ALIASES.getOrDefault(cityKey, Set.of(cityKey));
+            consumedCityTokens.addAll(aliases);
+            consumedCityTokens.add(cityKey);
+
+            String offerLoc = normalizeSearchText(
+                    (offer.location() != null ? offer.location() : "") + " "
+                            + (offer.labCity() != null ? offer.labCity() : "")
+            );
+            boolean cityMatches = aliases.stream().anyMatch(alias -> containsWordOrSubstring(offerLoc, alias));
+            if (!cityMatches) {
+                return false;
+            }
+        }
+
+        // 2. Duration filter when a duration was recognized
+        if (parsedQuery != null
+                && (parsedQuery.minDurationMonths() != null || parsedQuery.maxDurationMonths() != null)) {
+            if (parsedQuery.minDurationMonths() != null && offer.durationMonths() < parsedQuery.minDurationMonths()) {
+                return false;
+            }
+            if (parsedQuery.maxDurationMonths() != null && offer.durationMonths() > parsedQuery.maxDurationMonths()) {
+                return false;
+            }
+        }
+
+        // 3. Keyword filter across title, domain, lab/source, location, skills, and description
+        StringBuilder haystackBuilder = new StringBuilder();
+        appendSearchField(haystackBuilder, offer.title());
+        appendSearchField(haystackBuilder, offer.domain());
+        appendSearchField(haystackBuilder, offer.labName());
+        appendSearchField(haystackBuilder, offer.sourceName());
+        appendSearchField(haystackBuilder, offer.location());
+        appendSearchField(haystackBuilder, offer.labCity());
+        appendSearchField(haystackBuilder, offer.description());
+        if (offer.skills() != null) {
+            for (SkillItem skill : offer.skills()) {
+                appendSearchField(haystackBuilder, skill.name());
+            }
+        }
+        String haystack = haystackBuilder.toString();
+
+        String[] rawTokens = normalizedQuery.split("\\s+");
+        for (String token : rawTokens) {
+            if (token.isEmpty() || consumedCityTokens.contains(token) || SEARCH_STOP_WORDS.contains(token)) {
+                continue;
+            }
+            if (token.chars().allMatch(Character::isDigit)
+                    && parsedQuery != null
+                    && (parsedQuery.minDurationMonths() != null || parsedQuery.maxDurationMonths() != null)) {
+                continue;
+            }
+            if (!matchesToken(haystack, token)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void appendSearchField(StringBuilder sb, String value) {
+        String norm = normalizeSearchText(value);
+        if (!norm.isEmpty()) {
+            sb.append(' ').append(norm);
+        }
+    }
+
+    private static boolean matchesToken(String haystack, String token) {
+        if (token.equals("ai") || token.equals("ia")) {
+            return containsWord(haystack, "ai")
+                    || containsWord(haystack, "ia")
+                    || haystack.contains("intelligence artificielle")
+                    || haystack.contains("artificial intelligence");
+        }
+        if (token.equals("image") || token.equals("images")) {
+            return haystack.contains("image") || haystack.contains("imaging");
+        }
+        if (token.length() <= 2) {
+            return containsWord(haystack, token);
+        }
+        if (haystack.contains(token)) {
+            return true;
+        }
+        if (token.length() > 4 && token.endsWith("s")) {
+            return haystack.contains(token.substring(0, token.length() - 1));
+        }
+        return false;
+    }
+
+    private static boolean containsWordOrSubstring(String haystack, String term) {
+        return term.length() <= 4 ? containsWord(haystack, term) : haystack.contains(term);
+    }
+
+    private static boolean containsWord(String haystack, String word) {
+        String padded = " " + haystack + " ";
+        return padded.contains(" " + word + " ");
     }
 
     public static String buildDeeplinkUrl(String template, String defaultUrl, String keywords, String city) {

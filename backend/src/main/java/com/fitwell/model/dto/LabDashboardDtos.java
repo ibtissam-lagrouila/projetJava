@@ -94,10 +94,12 @@ public final class LabDashboardDtos {
             UUID id,
             UUID applicationId,
             String studentName,
+            String studentInitials,
             String offerTitle,
             Instant scheduledTime,
             String status,
-            String locationOrLink
+            String locationOrLink,
+            String preparationNotes
     ) {}
 
     public record WeekInterviewsResponse(

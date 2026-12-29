@@ -366,12 +366,12 @@ public final class DevSeedService {
             }
         }
 
-        // 1. Clean any legacy fake sources or offers claiming to be from LinkedIn /
+        // 1. Clean any legacy fake sources, demo offers, or offers claiming to be from LinkedIn /
         // stagiaire
         try (PreparedStatement ps = conn.prepareStatement(
                 """
                             DELETE FROM validation_items WHERE source_id IN (SELECT id FROM sources WHERE name IN ('LinkedIn', 'stagiaire.ma'));
-                            DELETE FROM offers WHERE source_url ILIKE '%linkedin%' OR source_url ILIKE '%stagiaire%' OR compensation_amount ILIKE '%confirmé dans cet exemple%';
+                            DELETE FROM offers WHERE origin = 'DEMO' OR source_url ILIKE '%linkedin%' OR source_url ILIKE '%stagiaire%' OR compensation_amount ILIKE '%confirmé dans cet exemple%';
                             DELETE FROM sources WHERE name IN ('LinkedIn', 'stagiaire.ma');
                             DELETE FROM labs WHERE name IN ('Laboratoire fictif', 'Entreprise fictive', 'Tech Solutions Maroc');
                         """)) {
@@ -394,8 +394,6 @@ public final class DevSeedService {
                 "Tangier", "Climate Data & Earth Observation");
         UUID webLabId = getOrCreateLab(conn, "Web & Digital Health Lab", "Université Hassan II", "Casablanca",
                 "Web Development & Software Engineering");
-        UUID aiMarrakechLabId = getOrCreateLab(conn, "AI & Data Science Research Lab", "Faculté des Sciences Semlalia",
-                "Marrakech", "Artificial Intelligence & Data Science");
 
         // 3. Ensure Extra Skills exist in dictionary
         ensureSkillExists(conn, "JavaScript", "javascript", "Tech");
@@ -536,60 +534,8 @@ public final class DevSeedService {
 
         // Clean any old demo titles
         try (PreparedStatement ps = conn.prepareStatement(
-                "DELETE FROM offers WHERE title IN ('Stage Machine Learning', 'Stage Computer Vision', 'Stage Data Analysis')")) {
+                "DELETE FROM offers WHERE origin = 'DEMO' OR title IN ('Stage Machine Learning', 'Stage Computer Vision', 'Stage Data Analysis')")) {
             ps.executeUpdate();
-        }
-
-        // Demonstrative Offers in Marrakech for Student AI Matching (origin = 'DEMO',
-        // marked 'DEMO · fictional')
-        UUID offerDemo1Id = getOfferIdByTitle(conn, "Stage Machine Learning - Énergies Renouvelables");
-        if (offerDemo1Id == null) {
-            offerDemo1Id = UUID.randomUUID();
-            insertOffer(conn, offerDemo1Id, aiMarrakechLabId, "Stage Machine Learning - Énergies Renouvelables",
-                    "Intelligence Artificielle, Machine Learning",
-                    4, LocalDate.of(2026, 3, 1), "Marrakech", "Funded", "Gratification 3000 DH/mois",
-                    "Conception et entraînement de modèles d'apprentissage automatique supervisés et séries temporelles pour la prédiction de production solaire.",
-                    new String[] { "Préparation et nettoyage des données en Python",
-                            "Entraînement et optimisation de modèles ML",
-                            "Déploiement API et évaluation des performances" },
-                    2, "PUBLISHED", "DEMO", null, null, "hash-demo-ml-marrakech", LocalDate.of(2027, 2, 28));
-
-            attachOfferSkill(conn, offerDemo1Id, "python", true);
-            attachOfferSkill(conn, offerDemo1Id, "ml", true);
-        }
-
-        UUID offerDemo2Id = getOfferIdByTitle(conn, "Stage Computer Vision - Robotique Agricole");
-        if (offerDemo2Id == null) {
-            offerDemo2Id = UUID.randomUUID();
-            insertOffer(conn, offerDemo2Id, aiMarrakechLabId, "Stage Computer Vision - Robotique Agricole",
-                    "Computer Vision, Intelligence Artificielle",
-                    4, LocalDate.of(2026, 3, 1), "Marrakech", "Funded", "Gratification 3500 DH/mois",
-                    "Développement d'algorithmes de vision par ordinateur pour la détection des cultures et le guidage de robots agricoles.",
-                    new String[] { "Annotation et augmentation de données visuelles",
-                            "Implémentation d'architectures CNN sous PyTorch/OpenCV",
-                            "Benchmarking et optimisation temps réel" },
-                    2, "PUBLISHED", "DEMO", null, null, "hash-demo-cv-marrakech", LocalDate.of(2027, 3, 15));
-
-            attachOfferSkill(conn, offerDemo2Id, "python", true);
-            attachOfferSkill(conn, offerDemo2Id, "ia", true);
-            attachOfferSkill(conn, offerDemo2Id, "opencv", false);
-        }
-
-        UUID offerDemo3Id = getOfferIdByTitle(conn, "Stage Data Analysis - Réseaux Intelligents");
-        if (offerDemo3Id == null) {
-            offerDemo3Id = UUID.randomUUID();
-            insertOffer(conn, offerDemo3Id, aiMarrakechLabId, "Stage Data Analysis - Réseaux Intelligents",
-                    "Intelligence Artificielle, Data Science, Analyse de données",
-                    4, LocalDate.of(2026, 3, 1), "Marrakech", "Funded", "Gratification 3000 DH/mois",
-                    "Exploration, analyse statistique et modélisation de données de consommation énergétique pour réseaux électriques intelligents.",
-                    new String[] { "Requêtes d'extraction SQL et pipelines ETL",
-                            "Analyses statistiques descriptives et inférentielles",
-                            "Création de tableaux de bord interactifs" },
-                    2, "PUBLISHED", "DEMO", null, null, "hash-demo-data-marrakech", LocalDate.of(2027, 1, 31));
-
-            attachOfferSkill(conn, offerDemo3Id, "python", true);
-            attachOfferSkill(conn, offerDemo3Id, "data-analysis", true);
-            attachOfferSkill(conn, offerDemo3Id, "sql", false);
         }
 
         // Genuine Moroccan Sourced Offers: Mifactory, Université Ibn Tofail, DeepLeaf
@@ -938,38 +884,8 @@ public final class DevSeedService {
     }
 
     private void seedGenomicsLabActivity(Connection conn, UUID genomicsLabId, UUID offer4Id) throws SQLException {
-        // 1. Ensure Genomics Unit has 3 distinct open offers
-        UUID singleCellOfferId = getOfferIdByTitle(conn, "Single-cell RNA sequencing pipeline");
-        if (singleCellOfferId == null) {
-            singleCellOfferId = UUID.randomUUID();
-            insertOffer(conn, singleCellOfferId, genomicsLabId, "Single-cell RNA sequencing pipeline",
-                    "Genomics & Single-Cell Biology",
-                    6, LocalDate.of(2026, 4, 1), "Fès", "Funded", "Gratification 3500 DH/mois",
-                    "Single-cell transcriptomic processing and clustering analysis for heterogeneous cancer tissue samples.",
-                    new String[] { "Run Seurat and Scanpy pipelines", "Identify novel cellular sub-populations", "Prepare publication figures" },
-                    2, "PUBLISHED", "DEMO", null, null, "hash-single-cell-pipeline", LocalDate.of(2027, 1, 15));
-            attachOfferSkill(conn, singleCellOfferId, "python", true);
-            attachOfferSkill(conn, singleCellOfferId, "r", true);
-            attachOfferSkill(conn, singleCellOfferId, "nextflow", true);
-        }
-
-        UUID microbiomeOfferId = getOfferIdByTitle(conn, "Microbiome diversity analysis");
-        if (microbiomeOfferId == null) {
-            microbiomeOfferId = UUID.randomUUID();
-            insertOffer(conn, microbiomeOfferId, genomicsLabId, "Microbiome diversity analysis",
-                    "Metagenomics & Microbiome",
-                    4, null, "Fès", "Unfunded", null,
-                    "Exploratory profiling of human gut microbiome datasets using 16S rRNA amplicon sequencing data.",
-                    new String[] { "Sequence quality control and trimming", "Taxonomic classification with QIIME2" },
-                    1, "PUBLISHED", "DEMO", null, null, "hash-microbiome-analysis", LocalDate.of(2026, 12, 30));
-            attachOfferSkill(conn, microbiomeOfferId, "python", false);
-            try (PreparedStatement ps = conn.prepareStatement("UPDATE offers SET created_at = CURRENT_TIMESTAMP - INTERVAL '10 days' WHERE id = ?")) {
-                ps.setObject(1, microbiomeOfferId);
-                ps.executeUpdate();
-            }
-        }
-
-        // 2. Demo student candidates
+        // DEMO offers are intentionally not seeded anymore (only LAB_POSTED and SOURCED offers are kept).
+        // 1. Demo student candidates
         record DemoStudentSpec(String email, String name, String level, String field, String univ, List<String> skills, List<String> interests) {}
         List<DemoStudentSpec> demoStudents = List.of(
                 new DemoStudentSpec("yassine.bennis@univ-fes.ma", "Yassine Bennis", "Master 1", "data science", "Université Sidi Mohamed Ben Abdellah de Fès",
@@ -1043,21 +959,17 @@ public final class DevSeedService {
             studentProfileMap.put(spec.name(), profId);
         }
 
-        // 3. Applications with frozen snapshot JSON
+        // 3. Applications with frozen snapshot JSON (only on LAB_POSTED offer4Id)
         record AppSeedSpec(String studentName, UUID offerId, String status, int daysAgo) {}
-        List<AppSeedSpec> appsToSeed = List.of(
+        List<AppSeedSpec> appsToSeed = offer4Id == null ? List.of() : List.of(
                 new AppSeedSpec("Yassine Bennis", offer4Id, "SENT", 2),
-                new AppSeedSpec("Nour Amrani", offer4Id, "SENT", 3),
-                new AppSeedSpec("Hamza Kabbaj", singleCellOfferId, "SENT", 4),
-                new AppSeedSpec("Imane Rafik", singleCellOfferId, "SENT", 4),
-                new AppSeedSpec("Karim Tazi", singleCellOfferId, "SENT", 6),
-                new AppSeedSpec("Sara Mansouri", singleCellOfferId, "SENT", 6)
+                new AppSeedSpec("Nour Amrani", offer4Id, "SENT", 3)
         );
 
         Map<String, UUID> appIds = new HashMap<>();
         for (AppSeedSpec a : appsToSeed) {
             UUID pId = studentProfileMap.get(a.studentName());
-            if (pId == null) continue;
+            if (pId == null || a.offerId() == null) continue;
 
             DemoStudentSpec spec = demoStudents.stream().filter(s -> s.name().equals(a.studentName())).findFirst().orElse(null);
             var fullProfile = new com.fitwell.dao.StudentProfileDao.StudentFullProfile(

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { Video } from 'lucide-react';
 import { api } from '../../services/api';
 import { LabInterviewItem, LabWeekInterviews } from '../../types';
 
@@ -37,6 +38,11 @@ function monthLabel(isoDate: string): string {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(
     new Date(Date.UTC(year, month - 1, day))
   );
+}
+
+function isMeetingUrl(value?: string | null): value is string {
+  if (!value) return false;
+  return /^https?:\/\//i.test(value.trim());
 }
 
 export const LabInterviewsPage: React.FC = () => {
@@ -91,13 +97,22 @@ export const LabInterviewsPage: React.FC = () => {
     return { label, date, items };
   });
 
+  const confirmedThisWeek = days.reduce(
+    (sum, day) => sum + day.items.filter((item) => item.status === 'CONFIRMED').length,
+    0
+  );
+  const awaitingThisWeek = days.reduce(
+    (sum, day) => sum + day.items.filter((item) => item.status === 'PROPOSED').length,
+    0
+  );
+
   return (
     <div className="text-[#241814]">
       <header className="mb-8">
         <span className="text-xs uppercase tracking-wider text-[#8A756D] font-semibold">Interviews</span>
         <h1 className="font-serif text-3xl md:text-4xl font-bold mt-1">Week of {monthLabel(data.weekStart)}</h1>
         <p className="text-sm text-[#66554D] mt-1">
-          {days.reduce((sum, day) => sum + day.items.filter((item) => item.status === 'CONFIRMED').length, 0)} confirmed this week · {days.reduce((sum, day) => sum + day.items.filter((item) => item.status === 'PROPOSED').length, 0)} awaiting confirmation
+          {confirmedThisWeek} confirmed this week · {awaitingThisWeek} awaiting confirmation
         </p>
       </header>
 
@@ -128,27 +143,83 @@ export const LabInterviewsPage: React.FC = () => {
   );
 };
 
-const InterviewCard: React.FC<{ item: LabInterviewItem; onOpen: () => void; onConfirm?: () => void }> = ({ item, onOpen, onConfirm }) => {
+const InterviewCard: React.FC<{ item: LabInterviewItem; onOpen: () => void; onConfirm?: () => void }> = ({
+  item,
+  onOpen,
+  onConfirm,
+}) => {
   const confirmed = item.status === 'CONFIRMED';
   const slot = casablancaSlot(item.scheduledTime);
+  const meetUrl = isMeetingUrl(item.locationOrLink) ? item.locationOrLink.trim() : null;
+
   return (
-    <div className={`w-full text-left p-2 rounded-lg ${confirmed ? 'bg-[#5B1421] text-white' : 'bg-[#DFCAAC] text-[#241814]'}`}>
+    <div className={`w-full text-left p-2.5 rounded-lg ${confirmed ? 'bg-[#5B1421] text-white' : 'bg-[#DFCAAC] text-[#241814]'}`}>
       <button type="button" onClick={onOpen} className="w-full text-left">
-        <div className="text-[11px] font-semibold">{slot.time} {item.studentName}</div>
-        <div className={`text-[10px] mt-1 ${confirmed ? 'text-[#E2CEB0]' : 'text-[#66554D]'}`}>{item.offerTitle}</div>
+        <div className="flex items-center gap-1.5">
+          {item.studentInitials && (
+            <span
+              className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold flex-shrink-0 ${
+                confirmed ? 'bg-[#791E2D] text-white' : 'bg-[#791E2D] text-white'
+              }`}
+            >
+              {item.studentInitials}
+            </span>
+          )}
+          <span className="text-[11px] font-semibold leading-tight">
+            {slot.time} {item.studentName}
+          </span>
+        </div>
+        <div className={`text-[10px] mt-1 ${confirmed ? 'text-[#E2CEB0]' : 'text-[#66554D]'}`}>
+          {item.offerTitle}
+        </div>
         <div className={`text-[10px] mt-1 ${confirmed ? 'text-[#F5EFEB]' : 'text-[#791E2D]'}`}>
           {confirmed ? 'Confirmed' : 'Awaiting confirmation'}
         </div>
+        {item.preparationNotes && (
+          <div className={`text-[10px] mt-1 line-clamp-2 ${confirmed ? 'text-[#E2CEB0]/90' : 'text-[#66554D]'}`}>
+            {item.preparationNotes}
+          </div>
+        )}
       </button>
-      {onConfirm && (
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="mt-2 w-full rounded bg-[#791E2D] px-2 py-1 text-[10px] font-semibold text-white"
+
+      <div className="mt-2 flex flex-col gap-1.5">
+        {onConfirm && (
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="w-full rounded bg-[#791E2D] hover:bg-[#631824] px-2 py-1 text-[10px] font-semibold text-white transition"
+          >
+            Confirm
+          </button>
+        )}
+
+        {meetUrl && (
+          <a
+            href={meetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`w-full rounded px-2 py-1 text-[10px] font-semibold flex items-center justify-center gap-1 transition ${
+              confirmed
+                ? 'bg-[#EFE5D5] text-[#241814] hover:bg-white'
+                : 'bg-[#5B1421] text-white hover:bg-[#470f1a]'
+            }`}
+          >
+            <Video className="w-3 h-3" />
+            <span>Join Meet</span>
+          </a>
+        )}
+
+        <Link
+          to={`/lab/candidates/${item.applicationId}`}
+          className={`w-full rounded px-2 py-1 text-[10px] font-semibold text-center transition ${
+            confirmed
+              ? 'bg-white/15 text-white hover:bg-white/25'
+              : 'bg-[#EFE5D5] text-[#241814] hover:bg-[#EAE0D1] border border-[#C5AE90]'
+          }`}
         >
-          Confirm
-        </button>
-      )}
+          Review Profile
+        </Link>
+      </div>
     </div>
   );
 };

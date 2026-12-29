@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { StudentExplorePage } from '../pages/student/StudentExplorePage';
 import { AuthProvider } from '../context/AuthContext';
@@ -101,9 +101,24 @@ describe('StudentExplorePage', () => {
     expect(screen.getByText(/Tell Fitwell what you want/i)).toBeInTheDocument();
     expect(screen.getByText(/Sort by/i)).toBeInTheDocument();
 
-    // Verify parsed query pills & offer count after fetch resolves
+    // Verify search input is empty by default and offers load
+    const searchInput = screen.getByPlaceholderText(/Search by offer title, skill, city/i) as HTMLInputElement;
+    expect(searchInput.value).toBe('');
+
     await waitFor(() => {
       expect(screen.getByText(/1 offer/i)).toBeInTheDocument();
+    });
+
+    // Type in real time (no form submit) and verify filtering request + parsed pills
+    fireEvent.change(searchInput, {
+      target: { value: 'I want to work on medical images in Rabat for about four months' },
+    });
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('query=I+want+to+work+on+medical+images+in+Rabat+for+about+four+months'),
+        expect.any(Object)
+      );
       expect(screen.getAllByText('Medical imaging').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Rabat').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('3 to 5 months')).toBeInTheDocument();

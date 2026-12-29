@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, PlusCircle, Users } from 'lucide-react';
+import { Building2, PlusCircle, Trash2, Users } from 'lucide-react';
 import { api } from '../../services/api';
 import { LabOpenOffer } from '../../types';
 
@@ -20,7 +20,10 @@ export const LabOpenOffersPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [labName, setLabName] = useState('');
   const [city, setCity] = useState('');
+  const [activeLabId, setActiveLabId] = useState<string | undefined>(undefined);
   const [offers, setOffers] = useState<LabOpenOffer[]>([]);
+  const [offerToDelete, setOfferToDelete] = useState<LabOpenOffer | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -28,6 +31,7 @@ export const LabOpenOffersPage: React.FC = () => {
     try {
       const dash = await api.getLabDashboard();
       const labId = dash?.activeLabId;
+      setActiveLabId(labId);
       if (dash?.labName) setLabName(dash.labName);
       if (dash?.city) setCity(dash.city);
       const list = await api.getOpenLabOffers(labId);
@@ -37,6 +41,22 @@ export const LabOpenOffersPage: React.FC = () => {
       setError(message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!offerToDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await api.deleteLabOffer(offerToDelete.id, activeLabId);
+      setOffers((prev) => prev.filter((o) => o.id !== offerToDelete.id));
+      setOfferToDelete(null);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete offer';
+      setError(message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -130,22 +150,75 @@ export const LabOpenOffersPage: React.FC = () => {
                   <p className="text-[11px] text-[#66554D] mt-3">{offer.skills.join(' · ')}</p>
                 )}
               </div>
-              <div className="mt-4 pt-3 border-t border-[#C5AE90] flex items-center justify-between text-xs text-[#66554D]">
+              <div className="mt-4 pt-3 border-t border-[#C5AE90] flex items-center justify-between gap-2 text-xs text-[#66554D]">
                 <span>
                   {offer.startDate ? `Starts ${offer.startDate}` : 'Start date not set'}
                   {' · '}
                   {offer.closesAt ? `Closes ${offer.closesAt}` : 'No closing date'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/lab/candidates?offerId=${offer.id}`)}
-                  className="text-[#791E2D] font-semibold hover:underline"
-                >
-                  Applicants
-                </button>
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setOfferToDelete(offer)}
+                    className="inline-flex items-center gap-1 text-red-700 hover:text-red-900 font-semibold hover:underline"
+                    aria-label={`Delete offer ${offer.title}`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/lab/candidates?offerId=${offer.id}`)}
+                    className="text-[#791E2D] font-semibold hover:underline"
+                  >
+                    Applicants
+                  </button>
+                </div>
               </div>
             </article>
           ))}
+        </div>
+      )}
+
+      {offerToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-open-offer-title"
+        >
+          <div className="bg-[#EADBC8] border border-[#C5AE90] p-6 rounded-2xl max-w-md w-full shadow-2xl space-y-4">
+            <h2 id="delete-open-offer-title" className="font-serif text-xl font-bold text-[#241814]">
+              Delete this offer?
+            </h2>
+            <p className="text-sm text-[#4E3D35]">
+              Are you sure you want to delete <strong className="text-[#241814]">"{offerToDelete.title}"</strong>?
+              {offerToDelete.applicationsCount > 0 && (
+                <span className="block mt-2 text-xs text-red-900 bg-red-100 border border-red-300 rounded-lg px-3 py-2">
+                  Warning: this offer has {offerToDelete.applicationsCount} applicant{offerToDelete.applicationsCount === 1 ? '' : 's'}. Associated applications and interviews will also be permanently deleted.
+                </span>
+              )}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setOfferToDelete(null)}
+                className="px-4 py-2 bg-[#DFCAAC] hover:bg-[#D5BF9F] border border-[#C5AE90] text-[#241814] rounded-xl text-xs font-semibold disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleting ? 'Deleting...' : 'Confirm delete'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

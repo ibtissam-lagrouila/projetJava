@@ -103,8 +103,9 @@ public final class Main {
             SourceHandler sourceHandler = new SourceHandler(
                     sourceDao, validationDao, offerDao, robotsTxtService, crawlerService);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
+            com.fitwell.dao.InterviewDao interviewDao = new com.fitwell.dao.InterviewDao(pool);
             com.fitwell.api.lab.LabHandler labHandler = new com.fitwell.api.lab.LabHandler(
-                    labDashboardService, labMemberDao, labDao, offerDao, candidateDao);
+                    labDashboardService, labMemberDao, labDao, offerDao, candidateDao, interviewDao);
 
             com.fitwell.service.MessageService messageService = new com.fitwell.service.MessageService(messageDao);
 
@@ -193,8 +194,11 @@ public final class Main {
             router.get("/api/lab/offers/{id}", labHandler::getOffer, labGuard);
             router.post("/api/lab/offers", labHandler::createOffer, labGuard);
             router.put("/api/lab/offers/{id}", labHandler::updateOffer, labGuard);
+            router.delete("/api/lab/offers/{id}", labHandler::deleteOffer, labGuard);
 
             router.get("/api/lab/candidates", labHandler::getCandidates, labGuard);
+            router.get("/api/lab/candidates/{id}", labHandler::getCandidateDetail, labGuard);
+            router.post("/api/lab/candidates/{id}/invite", labHandler::inviteCandidate, labGuard);
             router.get("/api/lab/interviews", labHandler::getInterviews, labGuard);
             router.put("/api/lab/interviews/{id}/confirm", labHandler::confirmInterview, labGuard);
             router.put("/api/lab/applications/{id}/status", labHandler::updateApplicationStatus, labGuard);
@@ -247,16 +251,7 @@ public final class Main {
 
             // Example of strict privacy ownership rule:
             // "Réponds 404 (pas 403) pour les ressources d'autrui"
-            router.get("/api/lab/applications/{id}", ctx -> {
-                String appId = ctx.getPathParam("id");
-                // In demo test: only application matching specific owned ID is accessible;
-                // others return 404 (Not Found) to avoid disclosing existence of other
-                // candidates
-                if ("app-belonging-to-other-lab".equals(appId)) {
-                    return HttpResponse.notFound("Candidate not found");
-                }
-                return HttpResponse.ok(Map.of("applicationId", appId, "status", "REVIEWED"));
-            }, new RoleGuardMiddleware(Role.LAB));
+            router.get("/api/lab/applications/{id}", labHandler::getCandidateDetail, labGuard);
 
             // Start HTTP server with Java 21 virtual threads
             HttpServerApp app = new HttpServerApp(port, router, trustedProxies);

@@ -5,7 +5,8 @@ import {
   CheckCircle,
   Plus,
   ExternalLink,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from 'lucide-react';
 import { api } from '../../services/api';
 
@@ -50,9 +51,27 @@ export const LabPostOfferPage: React.FC = () => {
   const [publishedOfferId, setPublishedOfferId] = useState<string | null>(null);
   const [labOffers, setLabOffers] = useState<any[]>([]);
   const [editReady, setEditReady] = useState(!editId);
+  const [offerToDelete, setOfferToDelete] = useState<any | null>(null);
+  const [deletingOffer, setDeletingOffer] = useState<boolean>(false);
 
   const fetchLabOffers = (labId?: string) => {
     api.getLabOffers(labId).then(setLabOffers).catch(() => {});
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!offerToDelete) return;
+    setDeletingOffer(true);
+    setErrorMessage(null);
+    try {
+      await api.deleteLabOffer(offerToDelete.id, activeLabId);
+      setLabOffers((prev) => prev.filter((o) => o.id !== offerToDelete.id));
+      setToastMessage('Offer deleted successfully!');
+      setOfferToDelete(null);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to delete offer.');
+    } finally {
+      setDeletingOffer(false);
+    }
   };
 
   // Load lab info
@@ -589,6 +608,49 @@ export const LabPostOfferPage: React.FC = () => {
         </button>
       </div>
 
+      {/* Delete Confirmation Modal */}
+      {offerToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-offer-title"
+        >
+          <div className="bg-[#EADBC8] border border-[#C5AE90] p-6 rounded-2xl max-w-md w-full shadow-2xl space-y-4">
+            <h2 id="delete-offer-title" className="font-serif text-xl font-bold text-[#241814]">
+              Delete this offer?
+            </h2>
+            <p className="text-sm text-[#4E3D35]">
+              Are you sure you want to delete <strong className="text-[#241814]">"{offerToDelete.title}"</strong>?
+              {offerToDelete.applicationsCount > 0 && (
+                <span className="block mt-2 text-xs text-red-900 bg-red-100 border border-red-300 rounded-lg px-3 py-2">
+                  Warning: this offer has {offerToDelete.applicationsCount} applicant(s). Associated applications and interviews will also be permanently deleted.
+                </span>
+              )}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingOffer}
+                onClick={() => setOfferToDelete(null)}
+                className="px-4 py-2 bg-[#DFCEB9] hover:bg-[#D5BF9F] border border-[#C5AE90] text-[#241814] rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingOffer}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingOffer ? 'Deleting...' : 'Confirm delete'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Published Offers List for this Lab */}
       <section className="mt-12 pt-8 border-t border-[#D8C4AC]/60">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
@@ -645,15 +707,27 @@ export const LabPostOfferPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#D8C4AC]/60 flex items-center justify-between text-xs text-[#66554D]">
+                <div className="mt-4 pt-3 border-t border-[#D8C4AC]/60 flex items-center justify-between gap-2 text-xs text-[#66554D]">
                   <span>Closes: {off.closesAt || 'Open'}</span>
-                  <button
-                    onClick={() => navigate(`/lab/candidates?offerId=${off.id}`)}
-                    className="text-[#791E2D] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Applicants</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setOfferToDelete(off)}
+                      className="text-red-700 hover:text-red-900 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                      aria-label={`Delete offer ${off.title}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/lab/candidates?offerId=${off.id}`)}
+                      className="text-[#791E2D] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Applicants</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

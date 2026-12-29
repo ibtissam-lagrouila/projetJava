@@ -170,10 +170,12 @@ export interface LabInterviewItem {
   id: string;
   applicationId: string;
   studentName: string;
+  studentInitials?: string;
   offerTitle: string;
   scheduledTime: string;
   status: string;
   locationOrLink: string | null;
+  preparationNotes?: string | null;
 }
 
 export interface LabWeekInterviews {
@@ -221,5 +223,42 @@ export interface LabCandidatesResponse {
   columns: KanbanColumns;
   counts: KanbanCounts;
 }
+
+export interface CandidateProjectItem {
+  title: string;
+  description: string;
+}
+
+export interface FitwellAnalysis {
+  strengths: string[];
+  toCheck: string;
+  interviewQuestions: string[];
+}
+
+export interface CandidateReviewDetail {
+  applicationId: string;
+  studentId: string;
+  studentName: string;
+  initials: string;
+  level: string;
+  university: string;
+  fieldOfStudy: string;
+  appliedAt: string;
+  status: string;
+  coverLetter: string;
+  skills: string[];
+  projects: CandidateProjectItem[];
+  fitScore: number;
+  fitLabel: string;
+  fitSublabel: string;
+  fitwellAnalysis: FitwellAnalysis;
+  offerId: string;
+  offerTitle: string;
+  interviewId?: string;
+  scheduledTime?: string;
+  locationOrLink?: string;
+  interviewStatus?: string;
+}
+
 
 
