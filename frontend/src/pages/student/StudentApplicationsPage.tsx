@@ -14,6 +14,7 @@ interface ApplicationItem {
   nextStepCalc: string;
   sourceName?: string;
   sourceUrl?: string;
+  coverLetter?: string | null;
   sentAt?: string | null;
   createdAt?: string | null;
 }
@@ -60,6 +61,7 @@ export const StudentApplicationsPage: React.FC = () => {
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedLetters, setExpandedLetters] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -220,6 +222,30 @@ export const StudentApplicationsPage: React.FC = () => {
                       Prochaine étape : {app.nextStepCalc}
                     </p>
                   )}
+                  {app.coverLetter && (
+  <div className="mt-3">
+    <button
+      type="button"
+      onClick={() =>
+        setExpandedLetters((prev) => ({
+          ...prev,
+          [app.id]: !prev[app.id],
+        }))
+      }
+      className="text-xs font-semibold text-[#5B1421] hover:underline"
+    >
+      {expandedLetters[app.id] ? 'Masquer la lettre −' : 'Voir la lettre +'}
+    </button>
+
+    {expandedLetters[app.id] && (
+      <div className="mt-2 p-4 rounded-xl bg-white/50 border border-[#C5AE90]">
+        <p className="text-xs text-[#241814] whitespace-pre-wrap">
+          {app.coverLetter}
+        </p>
+      </div>
+    )}
+  </div>
+)}
                 </div>
 
                 <div className="flex items-center gap-3 self-end sm:self-auto flex-wrap">

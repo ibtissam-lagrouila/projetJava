@@ -2,6 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { PageShell } from '../../components/common/PageShell';
 import { OfferCard } from './StudentExplorePage';
+interface StudentProfile {
+  fullName?: string;
+  university?: string;
+  level?: string;
+  languages?: string[];
+  interests?: string[];
+  availabilityStart?: string | null;
+  availabilityDurationMonths?: number;
+  skills?: string[];
+  projects?: {
+    title: string;
+    description?: string;
+    skills?: string[];
+    resultSummary?: string;
+  }[];
+}
 
 export const StudentOfferDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +36,9 @@ export const StudentOfferDetailPage: React.FC = () => {
   const [coverLetter, setCoverLetter] = useState(
     'I am writing to express my strong interest in this research internship position. My academic background and verified skills closely match your laboratory needs.'
   );
+  const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
+  const [generatingLetter, setGeneratingLetter] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [explicitConfirmed, setExplicitConfirmed] = useState(false);
   const [submittingInternal, setSubmittingInternal] = useState(false);
   const [internalSuccess, setInternalSuccess] = useState(false);
@@ -71,6 +90,78 @@ export const StudentOfferDetailPage: React.FC = () => {
       setVerifyingLink(false);
     }
   };
+  const handleGenerateCoverLetter = async () => {
+  if (!offer) return;
+
+  setGeneratingLetter(true);
+  setGenerationError(null);
+
+  try {
+    let loadedProfile = studentProfile;
+
+    if (!loadedProfile) {
+      const res = await fetch('/api/student/profile', {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
+        },
+        credentials: 'include',
+      });
+
+      if (!res.ok) {
+        throw new Error('Unable to load your student profile.');
+      }
+
+      loadedProfile = (await res.json()) as StudentProfile;
+      setStudentProfile(loadedProfile);
+    }
+
+    const profile = loadedProfile;
+
+    const skills = profile.skills?.length
+      ? profile.skills.join(', ')
+      : '';
+
+    const interests = profile.interests?.length
+      ? profile.interests.join(', ')
+      : '';
+
+    const projects = profile.projects?.length
+      ? profile.projects.map((project) => project.title).filter(Boolean).join(', ')
+      : '';
+
+    const offerSkills = offer.skills?.length
+      ? offer.skills.map((skill) => skill.name).join(', ')
+      : '';
+
+    const paragraphs = [
+      `Dear ${offer.labName} Recruitment Team,`,
+      `I am writing to express my interest in the ${offer.title} internship in ${offer.domain}.`,
+      profile.fullName
+        ? `My name is ${profile.fullName}, and I am currently studying at ${profile.university || 'my university'}${profile.level ? ` (${profile.level})` : ''}.`
+        : profile.university
+          ? `I am currently studying at ${profile.university}${profile.level ? ` (${profile.level})` : ''}.`
+          : '',
+      skills ? `My listed skills include ${skills}.` : '',
+      interests ? `My academic interests include ${interests}.` : '',
+      projects ? `My academic projects include ${projects}.` : '',
+      offerSkills
+        ? `I am particularly interested in this opportunity because it relates to ${offerSkills}.`
+        : `I am particularly interested in this opportunity because of its focus on ${offer.domain}.`,
+      `The internship duration is ${offer.durationMonths} months, and its location is ${offer.location}.`,
+      'Thank you for considering my application. I would welcome the opportunity to discuss my motivation and suitability for this internship.',
+      'Sincerely,',
+      profile.fullName || '',
+    ];
+
+    setCoverLetter(paragraphs.filter(Boolean).join('\n\n'));
+  } catch (err) {
+    setGenerationError(
+      err instanceof Error ? err.message : 'Unable to generate the draft.'
+    );
+  } finally {
+    setGeneratingLetter(false);
+  }
+};
 
   const handleConfirmFitwellApply = async () => {
     if (!offer || !explicitConfirmed) return;
@@ -584,6 +675,22 @@ export const StudentOfferDetailPage: React.FC = () => {
                   <p className="text-[#66554D]">
                     Customize your statement of motivation for this research topic:
                   </p>
+                  <button
+  type="button"
+  onClick={handleGenerateCoverLetter}
+  disabled={generatingLetter}
+  className="px-4 py-2 rounded-xl bg-[#EFE7D8] text-[#5B1421] font-semibold text-xs disabled:opacity-50"
+>
+  {generatingLetter ? 'Generating...' : 'Generate draft'}
+</button>
+
+{generationError && (
+  <p className="text-red-600">{generationError}</p>
+)}
+
+<p className="text-[#66554D]">
+  This is a template-based draft. Review and edit it before continuing.
+</p>
                   <textarea
                     rows={4}
                     value={coverLetter}
