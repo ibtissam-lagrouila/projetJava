@@ -1,13 +1,15 @@
-
-import React, { useEffect, useState } from 'react';
-import { PageShell } from '../../components/common/PageShell';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Trash2, Sparkles } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 interface Conversation {
   id: string;
+  applicationId?: string;
   lastMessage?: string;
   lastMessageAt?: string;
   labName?: string;
   offerTitle?: string;
+  unreadCount?: number;
 }
 
 interface Message {
@@ -20,6 +22,7 @@ interface Message {
 }
 
 export const StudentMessagesPage: React.FC = () => {
+  const { user } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -27,6 +30,7 @@ export const StudentMessagesPage: React.FC = () => {
   const [error, setError] = useState('');
   const [newMessage, setNewMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const getHeaders = (): HeadersInit => {
@@ -34,56 +38,58 @@ export const StudentMessagesPage: React.FC = () => {
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
+  const loadConversations = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch('/api/student/messages', {
+        headers: getHeaders(),
+        credentials: 'include',
+        signal,
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      const data = await res.json();
+      setConversations(data.conversations || []);
+    } catch (err) {
+      if (err instanceof Error && err.name !== 'AbortError') {
+        setError(err.message);
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
-
-    const loadConversations = async () => {
-      try {
-        const res = await fetch('/api/student/messages', {
-          headers: getHeaders(),
-          credentials: 'include',
-          signal: controller.signal,
-        });
-
-        if (!res.ok) throw new Error(`Erreur ${res.status}`);
-
-        const data = await res.json();
-        setConversations(data.conversations || []);
-      } catch (err) {
-        if (err instanceof Error && err.name !== 'AbortError') {
-          setError(err.message);
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-
-    loadConversations();
+    loadConversations(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [loadConversations]);
 
   const openConversation = async (id: string) => {
     setSelectedId(id);
     setMessages([]);
     setError('');
+    setConfirmDeleteId(null);
 
     try {
       const res = await fetch(`/api/student/messages/${id}`, {
         headers: getHeaders(),
         credentials: 'include',
+        cache: 'no-store',
       });
-
-      if (!res.ok) throw new Error(`Erreur ${res.status}`);
-
+      if (!res.ok) throw new Error(`Error ${res.status}`);
       const data = await res.json();
       setMessages(data.messages || []);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
+      );
+      window.dispatchEvent(new Event('fitwell:badges-updated'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load messages.');
     }
   };
+
   const sendMessage = async () => {
     if (!selectedId || !newMessage.trim() || sending) return;
-
     setSending(true);
     setError('');
 
@@ -99,223 +105,288 @@ export const StudentMessagesPage: React.FC = () => {
       });
 
       if (!res.ok) {
-        const errorText = await res.text();
-        console.log('DELETE ERROR:', res.status, errorText);
-        throw new Error(`Erreur ${res.status}: ${errorText}`);
+        throw new Error(`Unable to send message (HTTP ${res.status})`);
       }
 
       setNewMessage('');
       await openConversation(selectedId);
-
+      await loadConversations();
+      window.dispatchEvent(new Event('fitwell:badges-updated'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message.');
     } finally {
       setSending(false);
     }
   };
-  const handleDeleteMessage = async (messageId: string) => {
-    if (!selectedId || deletingId) return;
 
-    const confirmed = window.confirm('Voulez-vous vraiment supprimer ce message ?');
-    if (!confirmed) return;
-
-    setDeletingId(messageId);
+  const handleConfirmDelete = async () => {
+    if (!selectedId || !confirmDeleteId || deletingId) return;
+    const targetId = confirmDeleteId;
+    setDeletingId(targetId);
     setError('');
 
     try {
-      const res = await fetch(
-        `/api/student/messages/${selectedId}/${messageId}`,
-        {
-          method: 'DELETE',
-          headers: getHeaders(),
-          credentials: 'include',
-        }
-      );
-
+      const res = await fetch(`/api/student/messages/${selectedId}/${targetId}`, {
+        method: 'DELETE',
+        headers: getHeaders(),
+        credentials: 'include',
+      });
       if (!res.ok) {
-        throw new Error(`Erreur ${res.status}`);
+        throw new Error(`Unable to delete message (HTTP ${res.status})`);
       }
-
-      setMessages((prev) => prev.filter((m) => m.id !== messageId));
-
+      setMessages((prev) => prev.filter((m) => m.id !== targetId));
+      setConfirmDeleteId(null);
+      await loadConversations();
+      window.dispatchEvent(new Event('fitwell:badges-updated'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete message.');
     } finally {
       setDeletingId(null);
     }
   };
+
+  const selectedConversation = conversations.find((c) => c.id === selectedId) || null;
+
   return (
-    <PageShell
-      title="Messages"
-      subtitle="Your conversations with research laboratories"
-      phase="Phase 4 (Messages & Assistant)"
-      pdfPage={8}
-      badgeLabel="Drafts Private"
-    >
-      <div className="grid grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)_240px] gap-3 min-h-[650px]">
+    <div className="space-y-6 pb-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[#BFA789]/50">
+        <div>
+          <h1 className="font-serif text-3xl md:text-4xl font-bold text-[#241814]">Messages</h1>
+          <p className="text-sm text-[#66554D] mt-1">
+            Your conversations with research laboratories
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#E2CEB0] border border-[#BFA789] text-xs font-semibold text-[#5B1421]">
+          <span className="w-2 h-2 rounded-full bg-[#2D6A4F]" />
+          Drafts Private
+        </div>
+      </div>
 
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_240px] gap-4 min-h-[600px]">
         {/* LEFT: Conversations */}
-        <div className="bg-[#E8D5B9] rounded-xl border border-[#C5AE90] p-3">
-          <h2 className="font-serif text-xl font-bold text-[#241814] mb-4">
-            Conversations
-          </h2>
+        <div className="bg-[#E8D5B9] rounded-2xl border border-[#C5AE90] p-3 flex flex-col">
+          <h2 className="font-serif text-xl font-bold text-[#241814] mb-3 px-1">Conversations</h2>
 
-          {loading && <p className="text-sm">Loading...</p>}
+          {loading && <p className="text-xs text-[#66554D] px-1">Loading...</p>}
 
-          {conversations.map((conversation) => (
-            <button
-              key={conversation.id}
-              onClick={() => openConversation(conversation.id)}
-              className={`w-full text-left p-3 rounded-xl mb-2 border ${selectedId === conversation.id
-                ? 'bg-[#F5E9D7] border-[#8C725B]'
-                : 'bg-[#DFCAAC] border-transparent'
+          <div className="space-y-2 overflow-y-auto flex-1">
+            {conversations.map((conversation) => (
+              <button
+                key={conversation.id}
+                type="button"
+                onClick={() => openConversation(conversation.id)}
+                className={`w-full text-left p-3 rounded-xl border transition ${
+                  selectedId === conversation.id
+                    ? 'bg-[#F5E9D7] border-[#8C725B] shadow-xs'
+                    : 'bg-[#DFCAAC] border-transparent hover:border-[#C5AE90]'
                 }`}
-            >
-              <div>
-                <p className="font-semibold text-sm text-[#241814]">
-                  {conversation.labName || 'Research Partner'}
-                </p>
-                <p className="text-xs text-[#66554D] mt-1">
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold text-sm text-[#241814] truncate">
+                    {conversation.labName || 'Research Partner'}
+                  </p>
+                  {conversation.unreadCount && conversation.unreadCount > 0 ? (
+                    <span
+                      aria-label={`${conversation.unreadCount} unread`}
+                      className="px-1.5 py-0.5 rounded-full bg-[#751D32] text-white text-[10px] font-bold shrink-0"
+                    >
+                      {conversation.unreadCount}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-xs text-[#5B1421] font-medium mt-0.5 truncate">
                   {conversation.offerTitle || 'Research offer'}
                 </p>
-              </div>
-              <p className="text-xs text-[#66554D] mt-1 truncate">
-                {conversation.lastMessage || 'Start a conversation...'}
-              </p>
-              <p className="text-[10px] text-[#66554D] mt-2">
-                {conversation.lastMessageAt
-                  ? new Date(conversation.lastMessageAt).toLocaleString()
-                  : 'New conversation'}
-              </p>
-            </button>
-          ))}
+                <p className="text-xs text-[#66554D] mt-1 truncate">
+                  {conversation.lastMessage || 'Start a conversation...'}
+                </p>
+                <p className="text-[10px] text-[#66554D] mt-1.5">
+                  {conversation.lastMessageAt
+                    ? new Date(conversation.lastMessageAt).toLocaleString()
+                    : 'New conversation'}
+                </p>
+              </button>
+            ))}
 
-          {!loading && conversations.length === 0 && (
-            <p className="text-sm text-[#66554D]">
-              No conversations yet.
-            </p>
-          )}
+            {!loading && conversations.length === 0 && (
+              <p className="text-xs text-[#66554D] px-1">No conversations yet.</p>
+            )}
+          </div>
         </div>
 
-        {/* CENTER: Chat */}
-        <div className="bg-[#F5EBDD] rounded-xl border border-[#C5AE90] flex flex-col min-h-[600px]">
-
+        {/* CENTER: Thread */}
+        <div className="bg-[#F5EBDD] rounded-2xl border border-[#C5AE90] flex flex-col min-h-[600px] overflow-hidden">
           <div className="p-4 border-b border-[#C5AE90]">
             <h2 className="font-serif text-xl font-bold text-[#241814]">
-              {selectedId ? 'Conversation' : 'Select a conversation'}
+              {selectedConversation
+                ? selectedConversation.labName || 'Conversation'
+                : 'Select a conversation'}
             </h2>
-            <p className="text-xs text-[#66554D]">
-              Direct conversation with the research laboratory
+            <p className="text-xs text-[#66554D] mt-0.5">
+              {selectedConversation?.offerTitle || 'Direct conversation with the research laboratory'}
             </p>
           </div>
 
-          <div className="flex-1 p-4 space-y-3 overflow-y-auto">
+          <div className="flex-1 p-4 space-y-3 overflow-y-auto" aria-live="polite">
             {error && (
-              <p className="text-sm text-red-700">{error}</p>
+              <div className="p-3 rounded-xl bg-rose-100 border border-rose-300 text-xs text-rose-900">
+                {error}
+              </div>
             )}
 
             {!selectedId && (
-              <p className="text-center text-sm text-[#66554D] mt-16">
+              <p className="text-center text-sm text-[#66554D] mt-20">
                 Select a conversation to view your messages.
               </p>
             )}
 
-            {selectedId && messages.length === 0 && (
-              <p className="text-center text-sm text-[#66554D] mt-16">
+            {selectedId && messages.length === 0 && !error && (
+              <p className="text-center text-sm text-[#66554D] mt-20">
                 No messages yet. Start the conversation!
               </p>
             )}
 
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                className="max-w-[85%] p-3 rounded-xl bg-[#E2CEB0] text-[#241814]"
-              >
-                <p className="text-sm">{message.content}</p>
-
-                <div className="flex justify-between items-center mt-2">
-                  <p className="text-[10px] text-[#66554D]">
-                    {new Date(message.createdAt).toLocaleString()}
-                  </p>
-
-                  <button
-                    onClick={() => handleDeleteMessage(message.id)}
-                    disabled={deletingId === message.id}
-                    className="text-xs text-red-700 hover:text-red-900 font-medium disabled:opacity-50"
-                  >
-                    {deletingId === message.id ? 'Suppression...' : 'Supprimer'}
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            {selectedId && (
-              <div className="p-3 border-t border-[#C5AE90] flex gap-2">
-                <textarea
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder="Write a reply..."
-                  rows={2}
-                  className="flex-1 resize-none p-3 rounded-xl bg-white border border-[#C5AE90] text-sm text-[#241814]"
-                />
-
-                <button
-                  onClick={sendMessage}
-                  disabled={!newMessage.trim() || sending}
-                  className="px-5 rounded-xl bg-[#751D32] text-white font-semibold disabled:opacity-50"
+            {messages.map((message) => {
+              const isMine = Boolean(user?.id && message.senderId === user.id);
+              return (
+                <div
+                  key={message.id}
+                  className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
                 >
-                  {sending ? '...' : 'Send'}
-                </button>
-              </div>
-            )}
+                  <div
+                    className={`max-w-[82%] p-3.5 rounded-2xl text-sm shadow-xs ${
+                      isMine
+                        ? 'bg-[#751D32] text-[#F5EFEB]'
+                        : 'bg-[#E2CEB0] text-[#241814] border border-[#C5AE90]/60'
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                    <div className="flex items-center justify-between gap-4 mt-2">
+                      <span
+                        className={`text-[10px] ${
+                          isMine ? 'text-[#F5EFEB]/75' : 'text-[#66554D]'
+                        }`}
+                      >
+                        {new Date(message.createdAt).toLocaleString()}
+                      </span>
+                      {isMine && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(message.id)}
+                          disabled={deletingId === message.id}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#F5EFEB]/90 hover:text-white disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{deletingId === message.id ? 'Deleting...' : 'Delete'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
+
+          {selectedId && (
+            <div className="p-3 border-t border-[#C5AE90] bg-[#EFE7D8] flex gap-2">
+              <textarea
+                value={newMessage}
+                onChange={(e) => setNewMessage(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage();
+                  }
+                }}
+                placeholder="Write a reply..."
+                rows={2}
+                className="flex-1 resize-none p-3 rounded-xl bg-white border border-[#C5AE90] text-sm text-[#241814] focus:outline-none focus:ring-1 focus:ring-[#751D32]"
+              />
+              <button
+                type="button"
+                onClick={sendMessage}
+                disabled={!newMessage.trim() || sending}
+                className="px-5 rounded-xl bg-[#751D32] hover:bg-[#5B1627] text-white text-sm font-semibold disabled:opacity-50 transition"
+              >
+                {sending ? '...' : 'Send'}
+              </button>
+            </div>
+          )}
         </div>
-        {/* RIGHT: Assistant */}
+
+        {/* RIGHT: Tips & quick replies */}
         <div className="space-y-4">
-          <div className="bg-[#E8D5B9] rounded-xl p-4 border border-[#C5AE90]">
-            <h3 className="font-serif font-bold text-lg text-[#241814] mb-3">
-              ✦ Assistant
+          <div className="bg-[#E8D5B9] rounded-2xl p-4 border border-[#C5AE90]">
+            <h3 className="font-serif font-bold text-lg text-[#241814] mb-3 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-[#751D32]" />
+              Assistant
             </h3>
 
             <div className="bg-[#751D32] text-white rounded-xl p-3">
-              <p className="font-semibold text-sm mb-2">
-                Thread summary
-              </p>
-              <p className="text-xs leading-relaxed">
-                Your conversation with the research laboratory.
-                Keep your discussion professional and clear.
+              <p className="font-semibold text-sm mb-1.5">Thread summary</p>
+              <p className="text-xs leading-relaxed text-white/90">
+                Keep your discussion with the research laboratory professional and clear.
               </p>
             </div>
 
-            <p className="text-xs text-[#66554D] mt-4 mb-2">
-              Suggested replies
-            </p>
-
+            <p className="text-xs text-[#66554D] mt-4 mb-2">Suggested replies</p>
             {[
               'Thank you for your response.',
               'Could you provide more details?',
-              'I am available for an interview.'
+              'I am available for an interview.',
             ].map((reply) => (
               <button
                 key={reply}
+                type="button"
                 onClick={() => setNewMessage(reply)}
-                className="w-full text-left text-xs bg-[#751D32] text-white p-3 rounded-xl mb-2 hover:bg-[#5B1627]"
+                className="w-full text-left text-xs bg-[#751D32] text-white p-3 rounded-xl mb-2 hover:bg-[#5B1627] transition"
               >
                 {reply}
               </button>
             ))}
           </div>
 
-          <div className="bg-[#E8D5B9] rounded-xl p-3 border border-[#C5AE90]">
+          <div className="bg-[#E8D5B9] rounded-2xl p-3 border border-[#C5AE90]">
             <p className="text-xs text-[#66554D]">
-              Your messages are linked to your applications and remain
-              available in your conversation history.
+              Your messages are linked to your applications and remain available in your conversation history.
             </p>
           </div>
         </div>
-
       </div>
-    </PageShell>
-  );
 
+      {/* Delete Confirmation Modal */}
+      {confirmDeleteId && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-[#EFE7D8] border border-[#C5AE90] rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <h2 className="font-serif text-xl font-bold text-[#241814]">Delete message?</h2>
+            <p className="text-xs text-[#66554D]">
+              This will permanently remove your message from the conversation.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setConfirmDeleteId(null)}
+                className="px-4 py-2 rounded-lg bg-[#DFCAAC] border border-[#C5AE90] text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 rounded-lg bg-[#751D32] hover:bg-[#5B1627] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deletingId ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };

@@ -14,10 +14,10 @@ interface PageShellProps {
 export const PageShell: React.FC<PageShellProps> = ({
   title,
   subtitle,
-  phase,
-  pdfPage,
+  pdfPage: _pdfPage,
   badgeLabel,
-  showMockupLine = true,
+  showMockupLine = false,
+  phase,
   children,
 }) => {
   const { user } = useAuth();
@@ -27,9 +27,9 @@ export const PageShell: React.FC<PageShellProps> = ({
       {/* Top Banner / Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[#BFA789]/50">
         <div>
-          {showMockupLine && (
+          {showMockupLine && phase && (
             <div className="text-xs font-semibold uppercase tracking-wider text-[#791E2D] mb-1">
-              Fitwell Mockup Page {pdfPage} — {phase}
+              {phase}
             </div>
           )}
           <h1 className="font-serif text-3xl md:text-4xl font-bold text-[#241814]">
@@ -66,12 +66,12 @@ export const PageShell: React.FC<PageShellProps> = ({
                 </p>
               </div>
               <span className="text-xs font-mono font-medium px-2.5 py-1 rounded bg-[#5B1421] text-[#F5EFEB]">
-                Phase 1B Verified
+                Connected
               </span>
             </div>
 
             <p className="text-sm text-[#4A3B32] leading-relaxed">
-              This space shell reproduces the layout, typography, navigation hierarchy, and color tokens from page {pdfPage} of the Fitwell design document. Full interactive workflows for this screen are scheduled in {phase}.
+              Use the navigation menu to explore available workflows for your Fitwell workspace.
             </p>
           </div>
         )}

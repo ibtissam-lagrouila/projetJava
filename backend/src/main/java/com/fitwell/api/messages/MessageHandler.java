@@ -49,7 +49,6 @@ public final class MessageHandler {
             return HttpResponse.ok(Map.of("messages", messages));
 
         } catch (IllegalArgumentException e) {
-            e.printStackTrace();
             return HttpResponse.notFound(e.getMessage());
         }
     }
@@ -119,6 +118,97 @@ public final class MessageHandler {
             return HttpResponse.ok(Map.of(
                     "message", "Message deleted successfully"));
 
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.notFound(e.getMessage());
+        }
+    }
+
+    public HttpResponse getLabConversations(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        if (auth.labId() == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        return HttpResponse.ok(Map.of(
+                "conversations",
+                messageService.getLabConversations(auth.labId(), auth.getUserId())));
+    }
+
+    public HttpResponse getLabMessages(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        if (auth.labId() == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        UUID threadId;
+        try {
+            threadId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (Exception e) {
+            return HttpResponse.badRequest("Invalid conversation ID");
+        }
+        try {
+            List<Map<String, Object>> messages = messageService.getLabMessages(
+                    threadId, auth.labId(), auth.getUserId());
+            return HttpResponse.ok(Map.of("messages", messages));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.notFound("Conversation not found");
+        }
+    }
+
+    public HttpResponse sendLabMessage(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        if (auth.labId() == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        UUID threadId;
+        try {
+            threadId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (Exception e) {
+            return HttpResponse.badRequest("Invalid conversation ID");
+        }
+        record SendMessageRequest(String content) {
+        }
+        SendMessageRequest req = ctx.parseJsonBody(SendMessageRequest.class);
+        if (req == null || req.content() == null || req.content().isBlank()) {
+            return HttpResponse.badRequest("Message content is required");
+        }
+        try {
+            UUID messageId = messageService.sendLabMessage(
+                    threadId, auth.labId(), auth.getUserId(), req.content());
+            return HttpResponse.created(Map.of(
+                    "message", "Message sent successfully",
+                    "messageId", messageId));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.notFound("Conversation not found");
+        }
+    }
+
+    public HttpResponse deleteLabMessage(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+        if (auth.labId() == null) {
+            return HttpResponse.forbidden("User is not a member of any laboratory");
+        }
+        UUID threadId;
+        UUID messageId;
+        try {
+            threadId = UUID.fromString(ctx.getPathParam("id"));
+            messageId = UUID.fromString(ctx.getPathParam("messageId"));
+        } catch (Exception e) {
+            return HttpResponse.badRequest("Invalid ID");
+        }
+        try {
+            messageService.deleteLabMessage(threadId, auth.labId(), messageId, auth.getUserId());
+            return HttpResponse.ok(Map.of("message", "Message deleted successfully"));
         } catch (IllegalArgumentException e) {
             return HttpResponse.notFound(e.getMessage());
         }

@@ -146,7 +146,7 @@ public final class Main {
                 }
                 Map<String, Integer> badges = switch (auth.getRole()) {
                     case STUDENT -> badgeDao.getBadgesForStudent(auth.getUserId());
-                    case LAB -> badgeDao.getBadgesForLab(auth.labId());
+                    case LAB -> badgeDao.getBadgesForLab(auth.labId(), auth.getUserId());
                     case ADMIN -> badgeDao.getBadgesForAdmin();
                 };
                 return HttpResponse.ok(badges);
@@ -203,9 +203,10 @@ public final class Main {
             router.get("/api/lab/interviews", labHandler::getInterviews, labGuard);
             router.put("/api/lab/interviews/{id}/confirm", labHandler::confirmInterview, labGuard);
             router.put("/api/lab/applications/{id}/status", labHandler::updateApplicationStatus, labGuard);
-            router.get("/api/lab/messages", messageHandler::getConversations, labGuard);
-            router.get("/api/lab/messages/{id}", messageHandler::getMessages, labGuard);
-            router.post("/api/lab/messages/{id}", messageHandler::sendMessage, labGuard);
+            router.get("/api/lab/messages", messageHandler::getLabConversations, labGuard);
+            router.get("/api/lab/messages/{id}", messageHandler::getLabMessages, labGuard);
+            router.post("/api/lab/messages/{id}", messageHandler::sendLabMessage, labGuard);
+            router.delete("/api/lab/messages/{id}/{messageId}", messageHandler::deleteLabMessage, labGuard);
             RoleGuardMiddleware adminGuard = new RoleGuardMiddleware(Role.ADMIN);
             router.get("/api/admin/overview", adminHandler::getOverview, adminGuard);
 

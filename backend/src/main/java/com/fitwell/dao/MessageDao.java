@@ -139,7 +139,11 @@ public final class MessageDao {
                     o.title AS offer_title,
                     m.content AS last_message,
                     m.created_at AS last_message_at,
-                    m.sender_id AS last_sender_id
+                    m.sender_id AS last_sender_id,
+                    (SELECT COUNT(*) FROM messages um
+                     WHERE um.thread_id = t.id
+                       AND um.sender_id <> ?
+                       AND um.read_at IS NULL) AS unread_count
                 FROM thread_participants tp
                 JOIN threads t ON t.id = tp.thread_id
                 LEFT JOIN applications a ON a.id = t.application_id
@@ -161,6 +165,7 @@ public final class MessageDao {
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setObject(1, userId);
+            ps.setObject(2, userId);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -174,6 +179,7 @@ public final class MessageDao {
                     thread.put("lastMessage", rs.getString("last_message"));
                     thread.put("lastMessageAt", rs.getTimestamp("last_message_at"));
                     thread.put("lastSenderId", rs.getObject("last_sender_id"));
+                    thread.put("unreadCount", rs.getInt("unread_count"));
 
                     threads.add(thread);
                 }
@@ -183,6 +189,126 @@ public final class MessageDao {
         }
 
         return threads;
+    }
+
+    public java.util.List<java.util.Map<String, Object>> findThreadsByLab(
+            UUID labId,
+            UUID labUserId) throws SQLException {
+
+        java.util.List<java.util.Map<String, Object>> threads = new java.util.ArrayList<>();
+
+        String sql = """
+                SELECT
+                    t.id AS thread_id,
+                    t.application_id,
+                    t.created_at,
+                    o.id AS offer_id,
+                    o.title AS offer_title,
+                    COALESCE(l.name, 'Laboratory') AS lab_name,
+                    COALESCE(sp.full_name, su.email, 'Candidate') AS student_name,
+                    sp.level AS student_level,
+                    sp.university AS student_university,
+                    m.content AS last_message,
+                    m.created_at AS last_message_at,
+                    m.sender_id AS last_sender_id,
+                    (SELECT COUNT(*) FROM messages um
+                     WHERE um.thread_id = t.id
+                       AND um.sender_id <> ?
+                       AND um.read_at IS NULL) AS unread_count
+                FROM threads t
+                JOIN applications a ON a.id = t.application_id
+                JOIN offers o ON o.id = a.offer_id
+                LEFT JOIN labs l ON l.id = o.lab_id
+                LEFT JOIN student_profiles sp ON sp.id = a.student_id
+                LEFT JOIN users su ON su.id = sp.user_id
+                LEFT JOIN LATERAL (
+                    SELECT content, created_at, sender_id
+                    FROM messages
+                    WHERE thread_id = t.id
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                ) m ON TRUE
+                WHERE o.lab_id = ?
+                ORDER BY COALESCE(m.created_at, t.created_at) DESC
+                """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, labUserId);
+            ps.setObject(2, labId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.util.Map<String, Object> thread = new java.util.HashMap<>();
+
+                    thread.put("id", rs.getObject("thread_id"));
+                    thread.put("applicationId", rs.getObject("application_id"));
+                    thread.put("offerId", rs.getObject("offer_id"));
+                    thread.put("offerTitle", rs.getString("offer_title"));
+                    thread.put("labName", rs.getString("lab_name"));
+                    thread.put("studentName", rs.getString("student_name"));
+                    thread.put("studentLevel", rs.getString("student_level"));
+                    thread.put("studentUniversity", rs.getString("student_university"));
+                    thread.put("createdAt", rs.getTimestamp("created_at"));
+                    thread.put("lastMessage", rs.getString("last_message"));
+                    thread.put("lastMessageAt", rs.getTimestamp("last_message_at"));
+                    thread.put("lastSenderId", rs.getObject("last_sender_id"));
+                    thread.put("unreadCount", rs.getInt("unread_count"));
+
+                    threads.add(thread);
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+
+        return threads;
+    }
+
+    public boolean isThreadOwnedByLab(UUID threadId, UUID labId) throws SQLException {
+        if (threadId == null || labId == null) {
+            return false;
+        }
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM threads t
+                    JOIN applications a ON a.id = t.application_id
+                    JOIN offers o ON o.id = a.offer_id
+                    WHERE t.id = ?
+                      AND o.lab_id = ?
+                )
+                """;
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, threadId);
+            ps.setObject(2, labId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        } finally {
+            pool.release(conn);
+        }
+    }
+
+    public void ensureParticipant(UUID threadId, UUID userId) throws SQLException {
+        if (threadId == null || userId == null) {
+            return;
+        }
+        String sql = """
+                INSERT INTO thread_participants (thread_id, user_id)
+                VALUES (?, ?)
+                ON CONFLICT (thread_id, user_id) DO NOTHING
+                """;
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, threadId);
+            ps.setObject(2, userId);
+            ps.executeUpdate();
+        } finally {
+            pool.release(conn);
+        }
     }
 
     public java.util.List<java.util.Map<String, Object>> findMessagesByThread(

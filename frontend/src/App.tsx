@@ -23,6 +23,7 @@ import { LabOpenOffersPage } from './pages/lab/LabOpenOffersPage';
 import { LabPostOfferPage } from './pages/lab/LabPostOfferPage';
 import { LabCandidatesPage } from './pages/lab/LabCandidatesPage';
 import { LabCandidateReviewPage } from './pages/lab/LabCandidateReviewPage';
+import { LabMessagesPage } from './pages/lab/LabMessagesPage';
 import { LabInterviewsPage } from './pages/lab/LabInterviewsPage';
 
 // Admin Space Pages
@@ -123,6 +124,7 @@ export const App: React.FC = () => {
             <Route path="/lab/post-offer" element={<LabPostOfferPage />} />
             <Route path="/lab/candidates" element={<LabCandidatesPage />} />
             <Route path="/lab/candidates/:id" element={<LabCandidateReviewPage />} />
+            <Route path="/lab/messages" element={<LabMessagesPage />} />
             <Route path="/lab/interviews" element={<LabInterviewsPage />} />
 
             {/* Admin Routes (exactly 3 pages + redirects for legacy paths) */}

@@ -55,10 +55,15 @@ public final class BadgeDao {
     }
 
     public Map<String, Integer> getBadgesForLab(UUID labId) throws SQLException {
+        return getBadgesForLab(labId, null);
+    }
+
+    public Map<String, Integer> getBadgesForLab(UUID labId, UUID userId) throws SQLException {
         Map<String, Integer> badges = new HashMap<>();
         if (labId == null) {
             badges.put("candidates", 0);
             badges.put("interviews", 0);
+            badges.put("messages", 0);
             return badges;
         }
 
@@ -93,6 +98,28 @@ public final class BadgeDao {
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) badges.put("interviews", rs.getInt(1));
                 }
+            }
+
+            // Count unread messages sent by students on this lab's offers
+            if (userId != null) {
+                String msgSql = """
+                    SELECT COUNT(*) FROM messages m
+                    JOIN threads t ON t.id = m.thread_id
+                    JOIN applications a ON a.id = t.application_id
+                    JOIN offers o ON o.id = a.offer_id
+                    WHERE o.lab_id = ?
+                      AND m.sender_id <> ?
+                      AND m.read_at IS NULL
+                """;
+                try (PreparedStatement ps = conn.prepareStatement(msgSql)) {
+                    ps.setObject(1, labId);
+                    ps.setObject(2, userId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) badges.put("messages", rs.getInt(1));
+                    }
+                }
+            } else {
+                badges.put("messages", 0);
             }
         } finally {
             pool.release(conn);

@@ -89,6 +89,7 @@ export const Sidebar: React.FC = () => {
     { label: 'Dashboard', path: '/lab/dashboard', icon: LayoutDashboard },
     { label: 'Post an offer', path: '/lab/post-offer', icon: PlusCircle },
     { label: 'Candidates', path: '/lab/candidates?offerId=all', icon: Users, badgeKey: 'candidates' },
+    { label: 'Messages', path: '/lab/messages', icon: MessageSquare, badgeKey: 'messages' },
     { label: 'Interviews', path: '/lab/interviews', icon: Calendar, badgeKey: 'interviews' },
   ];
 
