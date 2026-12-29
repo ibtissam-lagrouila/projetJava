@@ -115,7 +115,9 @@ public final class OfferDao {
             FROM offers o
             LEFT JOIN labs l ON o.lab_id = l.id
             LEFT JOIN sources s ON o.source_id = s.id
-            WHERE (
+            WHERE COALESCE(o.is_hidden, FALSE) = FALSE
+              AND (l.id IS NULL OR COALESCE(l.status, 'APPROVED') <> 'SUSPENDED')
+              AND (
                 -- (a) Internal lab-posted offers (DEMO offers excluded)
                 (
                     o.origin IN %s
@@ -1121,6 +1123,30 @@ public final class OfferDao {
             throw new SQLException("Failed to update lab offer: " + e.getMessage(), e);
         } finally {
             conn.setAutoCommit(true);
+            pool.release(conn);
+        }
+    }
+
+    public Optional<Boolean> checkOfferAccessibleToStudent(UUID offerId) throws SQLException {
+        if (offerId == null) return Optional.empty();
+        String sql = """
+            SELECT (
+                COALESCE(o.is_hidden, FALSE) = FALSE
+                AND o.status IN ('PUBLISHED', 'ACTIVE')
+                AND (l.id IS NULL OR COALESCE(l.status, 'APPROVED') <> 'SUSPENDED')
+            ) AS accessible
+            FROM offers o
+            LEFT JOIN labs l ON o.lab_id = l.id
+            WHERE o.id = ?
+        """;
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, offerId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return Optional.empty();
+                return Optional.of(rs.getBoolean("accessible"));
+            }
+        } finally {
             pool.release(conn);
         }
     }

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Users, 
-  Clock, 
   HelpCircle, 
   CheckCircle, 
   Building2, 
@@ -112,31 +111,7 @@ export const LabDashboardPage: React.FC = () => {
     );
   }
 
-  // Handle Pending or Rejected state
-  if (data.status === 'PENDING') {
-    return (
-      <div className="min-h-screen bg-[#F5EFEB] p-8 flex items-center justify-center">
-        <div className="max-w-lg w-full bg-[#EFE3D3] border border-[#D5C0A7] p-8 rounded-3xl text-center shadow-sm">
-          <Clock className="w-12 h-12 text-[#B3782E] mx-auto mb-4" />
-          <h1 className="font-serif text-2xl font-bold text-[#241814] mb-2">Verification Pending</h1>
-          <p className="text-sm text-[#5B4C46] leading-relaxed mb-6">
-            Your laboratory profile for <strong className="text-[#241814]">{data.labName}</strong> is currently pending review by the Fitwell university administration.
-            You will receive full access to publish offers and review candidate profiles as soon as verification is confirmed.
-          </p>
-          <div className="p-3 bg-[#DFCAAC]/60 rounded-xl text-xs text-[#66554D] mb-6">
-            City: {data.city} · Role: {data.role}
-          </div>
-          <button
-            onClick={() => navigate('/login')}
-            className="px-5 py-2.5 bg-[#791E2D] text-white rounded-xl text-sm font-semibold hover:bg-[#601622] transition-colors"
-          >
-            Sign in with another account
-          </button>
-        </div>
-      </div>
-    );
-  }
-
+  // Handle Rejected state
   if (data.status === 'REJECTED') {
     return (
       <div className="min-h-screen bg-[#F5EFEB] p-8 flex items-center justify-center">

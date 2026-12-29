@@ -437,9 +437,17 @@ public final class OfferHandler {
             return HttpResponse.notFound("Offer not found");
         }
 
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+        boolean isAdmin = auth != null && auth.user() != null && auth.user().role() == com.fitwell.model.enums.Role.ADMIN;
+        if (!isAdmin) {
+            Optional<Boolean> accessibleOpt = offerDao.checkOfferAccessibleToStudent(offerId);
+            if (accessibleOpt.isEmpty() || !accessibleOpt.get()) {
+                return HttpResponse.notFound("Offer not found");
+            }
+        }
+
         OfferRecord offer = offerOpt.get();
 
-        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
         StudentFullProfile profile = null;
         UUID profileId = null;
         if (auth != null && auth.user() != null) {
@@ -533,6 +541,14 @@ public final class OfferHandler {
             offerId = UUID.fromString(req.offerId());
         } catch (IllegalArgumentException e) {
             return HttpResponse.badRequest("Invalid offer ID format");
+        }
+
+        Optional<Boolean> accessibleOpt = offerDao.checkOfferAccessibleToStudent(offerId);
+        if (accessibleOpt.isEmpty()) {
+            return HttpResponse.notFound("Offer not found");
+        }
+        if (!accessibleOpt.get()) {
+            return HttpResponse.error(HttpStatus.FORBIDDEN, "This offer is no longer accepting applications.");
         }
 
         boolean isManual = Boolean.TRUE.equals(req.isManualExternal());

@@ -73,18 +73,11 @@ public class RegisterAndAuthSecurityTest {
 
         router.post("/api/lab/offers", ctx -> {
             AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-            if (auth == null || auth.labId() == null || !labDao.isLabApproved(auth.labId())) {
-                return HttpResponse.forbidden("Your lab request is pending approval. You cannot publish offers until verified.");
+            if (auth == null || auth.labId() == null) {
+                return HttpResponse.forbidden("User is not a member of any laboratory");
             }
             return HttpResponse.created(Map.of("message", "Offer published successfully"));
         }, new RoleGuardMiddleware(Role.LAB));
-
-        router.post("/api/admin/labs-claims/{id}/approve", ctx -> {
-            String labIdStr = ctx.getPathParam("id");
-            UUID labId = UUID.fromString(labIdStr);
-            labDao.approveLab(labId);
-            return HttpResponse.ok(Map.of("status", "APPROVED", "labId", labId.toString()));
-        }, new RoleGuardMiddleware(Role.ADMIN));
     }
 
     private RequestContext createMockContext(String method, String path, String jsonBody, AuthContext auth) {
@@ -264,8 +257,8 @@ public class RegisterAndAuthSecurityTest {
     }
 
     @Test
-    @DisplayName("4. HR with gmail creates pending account with domain_matches=false (Personal email) visible by admin")
-    void hrWithGmailCreatesPendingAccountWithPersonalEmailFlag() throws Exception {
+    @DisplayName("4. HR registration auto-approves the laboratory without creating a pending claim request")
+    void hrRegistrationAutoApprovesLab() throws Exception {
         String email = "sara.hr@gmail.com";
         when(userDao.findByEmail(email)).thenReturn(Optional.empty());
         when(userDao.countRecentRegistrations(anyString(), anyString(), anyInt())).thenReturn(0);
@@ -275,8 +268,8 @@ public class RegisterAndAuthSecurityTest {
 
         when(userDao.createUser(eq(email), anyString(), anyString(), eq(Role.LAB), anyBoolean()))
                 .thenReturn(new User(hrId, email, "hash", "salt", Role.LAB, null, true, Instant.now(), Instant.now()));
-        when(labDao.createLab(eq("Bio Tech"), anyString(), eq("Rabat"), anyString(), anyString(), eq(false)))
-                .thenReturn(new LabDao.LabInfo(labId, "Bio Tech", "Unit", "Rabat", "Research", "", false));
+        when(labDao.createLab(eq("Bio Tech"), anyString(), eq("Rabat"), anyString(), anyString(), eq(true)))
+                .thenReturn(new LabDao.LabInfo(labId, "Bio Tech", "Unit", "Rabat", "Research", "", true));
 
         String body = """
             {
@@ -294,10 +287,9 @@ public class RegisterAndAuthSecurityTest {
         HttpResponse res = router.dispatch(ctx);
         assertEquals(HttpStatus.OK, res.getStatus());
 
-        // Verified domain_matches is false because gmail.com is in FREE_EMAIL_PROVIDERS
-        verify(labDao).createClaimRequest(eq(labId), eq(hrId), eq(email), eq(false));
-        // Lab is created unverified (verified = false)
-        verify(labDao).createLab(eq("Bio Tech"), anyString(), eq("Rabat"), anyString(), anyString(), eq(false));
+        // Lab is created auto-approved (verified = true), with no pending claim request
+        verify(labDao).createLab(eq("Bio Tech"), anyString(), eq("Rabat"), anyString(), anyString(), eq(true));
+        verify(labDao, never()).createClaimRequest(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -427,33 +419,18 @@ public class RegisterAndAuthSecurityTest {
     }
 
     @Test
-    @DisplayName("10. After admin approval, the lab user CAN successfully publish offers")
-    void afterAdminApprovalLabCanPublishOffer() throws Exception {
+    @DisplayName("10. Auto-approved lab user can publish offers immediately without admin approval")
+    void autoApprovedLabCanPublishOfferImmediately() throws Exception {
         UUID labId = UUID.randomUUID();
         UUID hrUserId = UUID.randomUUID();
 
-        when(labDao.isLabApproved(labId)).thenReturn(false);
         User hrUser = new User(hrUserId, "hr@gmail.com", "hash", "salt", Role.LAB, Instant.now(), true, Instant.now(), Instant.now());
         AuthContext hrAuth = new AuthContext(hrUser, labId, LabRole.HR);
 
-        RequestContext publishBefore = createMockContext("POST", "/api/lab/offers", "{\"title\": \"Internship 1\"}", hrAuth);
-        HttpResponse resBefore = router.dispatch(publishBefore);
-        assertEquals(HttpStatus.FORBIDDEN, resBefore.getStatus());
-
-        User adminUser = new User(UUID.randomUUID(), "admin@fitwell.ma", "hash", "salt", Role.ADMIN, Instant.now(), true, Instant.now(), Instant.now());
-        AuthContext adminAuth = new AuthContext(adminUser, null, null);
-
-        RequestContext approveCtx = createMockContext("POST", "/api/admin/labs-claims/" + labId + "/approve", null, adminAuth);
-        HttpResponse approveRes = router.dispatch(approveCtx);
-        assertEquals(HttpStatus.OK, approveRes.getStatus());
-        verify(labDao).approveLab(labId);
-
-        when(labDao.isLabApproved(labId)).thenReturn(true);
-
-        RequestContext publishAfter = createMockContext("POST", "/api/lab/offers", "{\"title\": \"Internship 1\"}", hrAuth);
-        HttpResponse resAfter = router.dispatch(publishAfter);
-        assertEquals(HttpStatus.CREATED, resAfter.getStatus());
-        assertTrue(new String(resAfter.getBody(), StandardCharsets.UTF_8).contains("Offer published successfully"));
+        RequestContext publishCtx = createMockContext("POST", "/api/lab/offers", "{\"title\": \"Internship 1\"}", hrAuth);
+        HttpResponse res = router.dispatch(publishCtx);
+        assertEquals(HttpStatus.CREATED, res.getStatus());
+        assertTrue(new String(res.getBody(), StandardCharsets.UTF_8).contains("Offer published successfully"));
     }
 
     @Test

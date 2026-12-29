@@ -19,8 +19,8 @@ public final class LabDao {
 
     public LabInfo createLab(String name, String universityEntity, String city, String domain, String website, boolean verified) throws SQLException {
         String sql = """
-            INSERT INTO labs (id, name, university_entity, city, domain, website, verified, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            INSERT INTO labs (id, name, university_entity, city, domain, website, verified, status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             RETURNING id, name, university_entity, city, domain, website, verified
         """;
         Connection conn = pool.acquire();
@@ -33,6 +33,7 @@ public final class LabDao {
             ps.setString(5, domain);
             ps.setString(6, website);
             ps.setBoolean(7, verified);
+            ps.setString(8, verified ? "APPROVED" : "PENDING");
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {

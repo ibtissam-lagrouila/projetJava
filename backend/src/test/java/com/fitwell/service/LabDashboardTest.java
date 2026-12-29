@@ -123,19 +123,14 @@ public class LabDashboardTest {
     }
 
     @Test
-    @DisplayName("4. Lab in PENDING or REJECTED status cannot access dashboard (dedicated status response)")
-    void testPendingOrRejectedLabAccess() throws SQLException {
-        LabMembershipDetails pendingLab = new LabMembershipDetails(
-                labId, "Pending Biotech Lab", "Casablanca", "UH2", LabRole.CEO, "PENDING"
+    @DisplayName("4. Lab in REJECTED status cannot access dashboard (dedicated status response)")
+    void testRejectedLabAccess() throws SQLException {
+        LabMembershipDetails rejectedLab = new LabMembershipDetails(
+                labId, "Rejected Biotech Lab", "Casablanca", "UH2", LabRole.CEO, "REJECTED"
         );
-        when(labMemberDao.findAllByUserId(userId)).thenReturn(List.of(pendingLab));
-        when(labDao.getLabStatus(labId)).thenReturn("PENDING");
-
-        LabDashboardResponse resp = service.getDashboard(userId, "CEO", labId);
-        assertEquals("PENDING", resp.status());
-        assertNull(resp.counters());
-
+        when(labMemberDao.findAllByUserId(userId)).thenReturn(List.of(rejectedLab));
         when(labDao.getLabStatus(labId)).thenReturn("REJECTED");
+
         LabDashboardResponse respRejected = service.getDashboard(userId, "CEO", labId);
         assertEquals("REJECTED", respRejected.status());
         assertNull(respRejected.counters());

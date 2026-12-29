@@ -14,14 +14,15 @@ interface ActivityItem {
 }
 
 interface OverviewData {
-  liveOffers: number;
-  labPostedOffers: number;
+  openOffers: number;
   totalStudents: number;
   newStudentsThisMonth: number;
   totalLabs: number;
-  claimedLabs: number;
+  approvedLabs: number;
   totalApplications: number;
-  pendingClaims: number;
+  attentionOffersCount: number;
+  expiredOffersCount: number;
+  incompleteOffersCount: number;
   applicationsPerWeek: WeeklyCount[];
   recentActivity: ActivityItem[];
 }
@@ -48,20 +49,16 @@ export const AdminOverviewPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const authHeaders = () => {
-    const token = localStorage.getItem('fitwell_token');
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
+      const token = localStorage.getItem('fitwell_token');
       const res = await fetch('/api/admin/overview', {
-        headers: authHeaders(),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         credentials: 'include',
         cache: 'no-store',
       });
@@ -82,7 +79,7 @@ export const AdminOverviewPage: React.FC = () => {
 
   return (
     <div className="text-[#241814] pb-10">
-      {/* Header matching page 16 */}
+      {/* Header matching mockup page 16 */}
       <header className="mb-7">
         <span className="text-xs text-[#66554D]">Overview</span>
         <h1 className="font-serif text-4xl md:text-[42px] font-normal text-[#241814] tracking-tight leading-tight mt-1">
@@ -105,34 +102,40 @@ export const AdminOverviewPage: React.FC = () => {
           <div className="lg:col-span-8 space-y-5">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-28 rounded-2xl bg-[#E2CEB0]" />
+                <div key={i} className="h-28 rounded-2xl bg-[#E7D6BC]" />
               ))}
             </div>
-            <div className="h-56 rounded-2xl bg-[#E2CEB0]" />
-            <div className="h-44 rounded-2xl bg-[#E2CEB0]" />
+            <div className="h-56 rounded-2xl bg-[#E7D6BC]" />
+            <div className="h-44 rounded-2xl bg-[#E7D6BC]" />
           </div>
           <div className="lg:col-span-4 space-y-4">
-            <div className="h-32 rounded-2xl bg-[#5B1421]/30" />
-            <div className="h-28 rounded-2xl bg-[#5B1421]/30" />
+            <div className="h-32 rounded-2xl bg-[#6B1D2F]/30" />
+            <div className="h-32 rounded-2xl bg-[#6B1D2F]/30" />
           </div>
         </div>
       ) : data ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Main Column */}
           <div className="lg:col-span-8 space-y-5">
-            {/* 4 KPI Cards */}
+            {/* 4 KPI Cards matching page 16 */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="p-5 rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] shadow-xs">
-                <div className="text-xs text-[#66554D]">Live offers</div>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/offers')}
+                className="text-left p-5 rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] hover:border-[#791E2D] transition shadow-xs"
+              >
+                <div className="text-xs text-[#66554D]">Open offers</div>
                 <div className="font-serif text-4xl font-normal text-[#241814] mt-2 leading-none">
-                  {data.liveOffers.toLocaleString()}
+                  {data.openOffers.toLocaleString()}
                 </div>
-                <div className="text-[11px] text-[#66554D] mt-2">
-                  {data.labPostedOffers} posted by labs
-                </div>
-              </div>
+                <div className="text-[11px] text-[#66554D] mt-2">Active for students</div>
+              </button>
 
-              <div className="p-5 rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] shadow-xs">
+              <button
+                type="button"
+                onClick={() => navigate('/admin/labs-claims?tab=students')}
+                className="text-left p-5 rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] hover:border-[#791E2D] transition shadow-xs"
+              >
                 <div className="text-xs text-[#66554D]">Students</div>
                 <div className="font-serif text-4xl font-normal text-[#241814] mt-2 leading-none">
                   {data.totalStudents.toLocaleString()}
@@ -140,11 +143,11 @@ export const AdminOverviewPage: React.FC = () => {
                 <div className="text-[11px] text-[#66554D] mt-2">
                   +{data.newStudentsThisMonth} this month
                 </div>
-              </div>
+              </button>
 
               <button
                 type="button"
-                onClick={() => navigate('/admin/labs-claims')}
+                onClick={() => navigate('/admin/labs-claims?tab=labs')}
                 className="text-left p-5 rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] hover:border-[#791E2D] transition shadow-xs"
               >
                 <div className="text-xs text-[#66554D]">Labs</div>
@@ -152,7 +155,7 @@ export const AdminOverviewPage: React.FC = () => {
                   {data.totalLabs.toLocaleString()}
                 </div>
                 <div className="text-[11px] text-[#66554D] mt-2">
-                  {data.claimedLabs} verified
+                  {data.approvedLabs} verified
                 </div>
               </button>
 
@@ -165,7 +168,7 @@ export const AdminOverviewPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Applications per week bar chart */}
+            {/* Applications per week bar chart (8 weeks) */}
             <section className="p-5 md:p-6 rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] shadow-xs">
               <h2 className="text-sm font-bold text-[#241814] mb-5">Applications per week</h2>
               <div className="grid grid-cols-8 gap-3 items-end h-40">
@@ -215,24 +218,41 @@ export const AdminOverviewPage: React.FC = () => {
               <span>Needs your attention</span>
             </div>
 
-            {/* Claim requests */}
+            {/* Card 1: Labs & accounts */}
             <div className="p-5 rounded-2xl bg-[#6B1D2F] text-[#F5EFEB] shadow-sm space-y-2.5">
               <h3 className="text-sm font-bold">
-                {data.pendingClaims === 0
-                  ? 'No pending claim requests'
-                  : `${data.pendingClaims} claim request${data.pendingClaims === 1 ? '' : 's'}`}
+                {data.approvedLabs} active lab{data.approvedLabs === 1 ? '' : 's'}
               </h3>
               <p className="text-xs text-[#F5EFEB]/85 leading-relaxed">
-                {data.pendingClaims === 0
-                  ? 'All laboratory accounts and claim requests are up to date.'
-                  : 'Verify institutional email domains before approving laboratory access.'}
+                New laboratory accounts are approved automatically. Suspend or reactivate accounts anytime.
               </p>
               <button
                 type="button"
                 onClick={() => navigate('/admin/labs-claims')}
+                className="px-3.5 py-1.5 rounded-lg bg-[#E2CEB0] hover:bg-white text-[#5B1421] text-xs font-bold transition"
+              >
+                Manage labs
+              </button>
+            </div>
+
+            {/* Card 2: Expired or incomplete offers */}
+            <div className="p-5 rounded-2xl bg-[#6B1D2F] text-[#F5EFEB] shadow-sm space-y-2.5">
+              <h3 className="text-sm font-bold">
+                {data.attentionOffersCount === 0
+                  ? 'All offers look complete'
+                  : `${data.attentionOffersCount} offer${data.attentionOffersCount === 1 ? '' : 's'} need attention`}
+              </h3>
+              <p className="text-xs text-[#F5EFEB]/85 leading-relaxed">
+                {data.attentionOffersCount === 0
+                  ? 'No expired or incomplete RH offers detected.'
+                  : `${data.expiredOffersCount} expired · ${data.incompleteOffersCount} missing key fields (start date, deadline, compensation or skills).`}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/offers?status=INCOMPLETE')}
                 className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
               >
-                Review labs & claims
+                Inspect offers
               </button>
             </div>
           </aside>

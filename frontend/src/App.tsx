@@ -4,7 +4,6 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
-import { LabPendingPage } from './pages/lab/LabPendingPage';
 import { AppShell } from './components/layout/AppShell';
 
 // Student Space Pages
@@ -29,7 +28,7 @@ import { LabInterviewsPage } from './pages/lab/LabInterviewsPage';
 // Admin Space Pages
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
 import { AdminLabsClaimsPage } from './pages/admin/AdminLabsClaimsPage';
-import { AdminRulesPage } from './pages/admin/AdminRulesPage';
+import { AdminOffersPage } from './pages/admin/AdminOffersPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode; allowedRole?: string }> = ({
   children,
@@ -47,11 +46,6 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; allowedRole?: string
 
   if (!user) {
     return <Navigate to="/login" replace />;
-  }
-
-  // Pending lab user cannot access regular lab space
-  if (user.role === 'LAB' && !user.isLabApproved) {
-    return <Navigate to="/lab/pending" replace />;
   }
 
   if (allowedRole && user.role !== allowedRole) {
@@ -85,7 +79,7 @@ const RootRedirect: React.FC = () => {
     return <Navigate to="/onboarding/cv" replace />;
   }
   if (user.role === 'LAB') {
-    return <Navigate to={user.isLabApproved ? '/lab/dashboard' : '/lab/pending'} replace />;
+    return <Navigate to="/lab/dashboard" replace />;
   }
   if (user.role === 'ADMIN') return <Navigate to="/admin/overview" replace />;
 
@@ -101,7 +95,6 @@ export const App: React.FC = () => {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
-          <Route path="/lab/pending" element={<LabPendingPage />} />
           <Route path="/onboarding/cv" element={<StudentOnboardingPage />} />
           <Route path="/onboarding/interests" element={<StudentOnboardingInterestsPage />} />
           <Route path="/onboarding/availability" element={<StudentOnboardingAvailabilityPage />} />
@@ -132,10 +125,14 @@ export const App: React.FC = () => {
             <Route path="/lab/candidates/:id" element={<LabCandidateReviewPage />} />
             <Route path="/lab/interviews" element={<LabInterviewsPage />} />
 
-            {/* Admin Routes */}
+            {/* Admin Routes (exactly 3 pages + redirects for legacy paths) */}
             <Route path="/admin/overview" element={<AdminOverviewPage />} />
             <Route path="/admin/labs-claims" element={<AdminLabsClaimsPage />} />
-            <Route path="/admin/rules" element={<AdminRulesPage />} />
+            <Route path="/admin/offers" element={<AdminOffersPage />} />
+            <Route path="/admin/rules" element={<Navigate to="/admin/offers" replace />} />
+            <Route path="/admin/validation" element={<Navigate to="/admin/overview" replace />} />
+            <Route path="/admin/sourcing" element={<Navigate to="/admin/overview" replace />} />
+            <Route path="/admin" element={<Navigate to="/admin/overview" replace />} />
           </Route>
 
           {/* Root Fallback */}

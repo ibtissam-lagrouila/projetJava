@@ -171,7 +171,7 @@ public final class AuthService {
             auditService.logAction(user.id(), "STUDENT_REGISTERED", "User", user.id().toString(),
                     "{\"email\":\"" + email + "\"}", clientIp);
         } else {
-            // HR or CEO -> Create unverified Lab & pending ClaimRequest
+            // HR or CEO -> Create lab auto-approved (no manual admin approval queue)
             boolean isFreeEmail = FREE_EMAIL_PROVIDERS.contains(domain);
             LabDao.LabInfo lab = labDao.createLab(
                     req.labName().trim(),
@@ -179,16 +179,13 @@ public final class AuthService {
                     req.city().trim(),
                     "Scientific Research",
                     "",
-                    false // verified = false (pending admin review)
+                    true
             );
 
             LabRole labRole = "HR".equals(accountType) ? LabRole.HR : LabRole.CEO;
             labMemberDao.addMember(user.id(), lab.id(), labRole);
 
-            boolean domainMatches = !isFreeEmail;
-            labDao.createClaimRequest(lab.id(), user.id(), email, domainMatches);
-
-            auditService.logAction(user.id(), "LAB_ACCOUNT_REQUESTED", "Lab", lab.id().toString(),
+            auditService.logAction(user.id(), "LAB_ACCOUNT_CREATED", "Lab", lab.id().toString(),
                     "{\"labName\":\"" + req.labName() + "\",\"freeEmail\":" + isFreeEmail + ",\"role\":\"" + labRole + "\"}", clientIp);
         }
 
@@ -215,6 +212,12 @@ public final class AuthService {
         if (!passwordMatches) {
             userDao.recordLoginAttempt(email, clientIp, false);
             throw new IllegalArgumentException("Invalid email or password");
+        }
+
+        // Check if account has been suspended
+        if (!user.isActive()) {
+            userDao.recordLoginAttempt(email, clientIp, false);
+            throw new SecurityException("This account has been suspended. Please contact platform support.");
         }
 
         // Check if email has been verified

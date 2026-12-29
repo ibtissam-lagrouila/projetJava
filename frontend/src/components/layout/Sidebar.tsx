@@ -13,7 +13,7 @@ import {
   Calendar,
   Activity,
   ShieldCheck,
-  Cpu,
+  Briefcase,
   LogOut
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -94,8 +94,8 @@ export const Sidebar: React.FC = () => {
 
   const getAdminItems = (): NavItemConfig[] => [
     { label: 'Overview', path: '/admin/overview', icon: Activity },
-    { label: 'Labs and claims', path: '/admin/labs-claims', icon: ShieldCheck, badgeKey: 'claims' },
-    { label: 'AI and rules', path: '/admin/rules', icon: Cpu },
+    { label: 'Labs and claims', path: '/admin/labs-claims', icon: ShieldCheck },
+    { label: 'Offers', path: '/admin/offers', icon: Briefcase },
   ];
 
   let items: NavItemConfig[] = [];

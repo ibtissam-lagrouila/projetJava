@@ -38,7 +38,9 @@ public final class Migrator {
                     new MigrationScript(5, "V005__source_catalog.sql", "/db/migrations/V005__source_catalog.sql"),
                     new MigrationScript(6, "V006__lab_dashboard_and_snapshots.sql", "/db/migrations/V006__lab_dashboard_and_snapshots.sql"),
                     new MigrationScript(7, "V007__ensure_genomics_lab_membership.sql", "/db/migrations/V007__ensure_genomics_lab_membership.sql"),
-                    new MigrationScript(8, "V008__lab_candidates_kanban.sql", "/db/migrations/V008__lab_candidates_kanban.sql")
+                    new MigrationScript(8, "V008__lab_candidates_kanban.sql", "/db/migrations/V008__lab_candidates_kanban.sql"),
+                    new MigrationScript(9, "V009__admin_moderation.sql", "/db/migrations/V009__admin_moderation.sql"),
+                    new MigrationScript(10, "V010__auto_approve_labs.sql", "/db/migrations/V010__auto_approve_labs.sql")
             );
 
             for (MigrationScript script : scripts) {

@@ -92,11 +92,6 @@ public final class Main {
             StudentHandler studentHandler = new StudentHandler(studentService, uploadDir);
             com.fitwell.dao.MessageDao messageDao = new com.fitwell.dao.MessageDao(pool);
             com.fitwell.api.student.OfferHandler offerHandler = new com.fitwell.api.student.OfferHandler(
-<<<<<<< HEAD
-                    offerDao, studentProfileDao, matchingService, queryParserService, sourceDao);
-            AdminDao adminDao = new AdminDao(pool);
-            AdminHandler adminHandler = new AdminHandler(adminDao);
-=======
                     offerDao,
                     studentProfileDao,
                     matchingService,
@@ -105,9 +100,8 @@ public final class Main {
                     sourceDao,
                     messageDao,
                     labMemberDao);
-            SourceHandler sourceHandler = new SourceHandler(
-                    sourceDao, validationDao, offerDao, robotsTxtService, crawlerService);
->>>>>>> fc47602c7d9f448fac0e288130c9e9ff1697c150
+            AdminDao adminDao = new AdminDao(pool);
+            AdminHandler adminHandler = new AdminHandler(adminDao);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
             com.fitwell.dao.InterviewDao interviewDao = new com.fitwell.dao.InterviewDao(pool);
             com.fitwell.api.lab.LabHandler labHandler = new com.fitwell.api.lab.LabHandler(
@@ -215,13 +209,15 @@ public final class Main {
             router.get("/api/admin/overview", adminHandler::getOverview, adminGuard);
 
             router.get("/api/admin/labs-claims", adminHandler::getLabsAndClaims, adminGuard);
-            router.post("/api/admin/claims/{id}/approve", adminHandler::approveClaim, adminGuard);
-            router.post("/api/admin/claims/{id}/reject", adminHandler::rejectClaim, adminGuard);
-            router.post("/api/admin/labs-claims/{id}/approve", adminHandler::approveLab, adminGuard);
-            router.post("/api/admin/labs-claims/{id}/reject", adminHandler::rejectLab, adminGuard);
+            router.post("/api/admin/labs/{id}/suspend", adminHandler::suspendLab, adminGuard);
+            router.post("/api/admin/labs/{id}/reactivate", adminHandler::reactivateLab, adminGuard);
+            router.post("/api/admin/students/{id}/suspend", adminHandler::suspendStudent, adminGuard);
+            router.post("/api/admin/students/{id}/reactivate", adminHandler::reactivateStudent, adminGuard);
 
-            router.get("/api/admin/rules", adminHandler::getRules, adminGuard);
-            router.put("/api/admin/rules", adminHandler::saveRules, adminGuard);
+            router.get("/api/admin/offers", adminHandler::getOffers, adminGuard);
+            router.get("/api/admin/offers/{id}", adminHandler::getOfferDetail, adminGuard);
+            router.post("/api/admin/offers/{id}/hide", adminHandler::hideOffer, adminGuard);
+            router.post("/api/admin/offers/{id}/restore", adminHandler::restoreOffer, adminGuard);
 
             // Nightly scheduled job for allowed sources & offer liveness check (runs in
             // background)

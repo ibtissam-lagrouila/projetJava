@@ -6,7 +6,8 @@ import com.fitwell.core.middleware.AuthMiddleware;
 import com.fitwell.core.security.AuthContext;
 import com.fitwell.dao.AdminDao;
 
-import java.util.*;
+import java.util.Map;
+import java.util.UUID;
 
 public final class AdminHandler {
 
@@ -16,113 +17,114 @@ public final class AdminHandler {
         this.adminDao = adminDao;
     }
 
+    public record ReasonReq(String reason) {}
+
     public HttpResponse getOverview(RequestContext ctx) throws Exception {
         return HttpResponse.ok(adminDao.getOverviewData());
     }
 
     public HttpResponse getLabsAndClaims(RequestContext ctx) throws Exception {
-        return HttpResponse.ok(adminDao.getLabsAndClaims());
+        String search = ctx.getQueryParam("q");
+        return HttpResponse.ok(adminDao.getLabsAndClaims(search));
     }
 
-    public HttpResponse approveClaim(RequestContext ctx) throws Exception {
-        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-        UUID id;
-        try {
-            id = UUID.fromString(ctx.getPathParam("id"));
-        } catch (IllegalArgumentException e) {
-            return HttpResponse.badRequest("Invalid ID format");
-        }
-        boolean ok = adminDao.approveClaimOrLab(id, "CLAIM", auth != null ? auth.getUserId() : null);
-        if (!ok) {
-            return HttpResponse.notFound("Claim request not found or already processed");
-        }
-        return HttpResponse.ok(Map.of("status", "APPROVED", "id", id.toString()));
+    public HttpResponse suspendLab(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid lab ID format");
+        String reason = readReasonOptional(ctx);
+        boolean ok = adminDao.suspendLab(id, reason, actorId(ctx));
+        if (!ok) return HttpResponse.notFound("Lab not found");
+        return HttpResponse.ok(Map.of("status", "SUSPENDED", "labId", id.toString()));
     }
 
-    public HttpResponse rejectClaim(RequestContext ctx) throws Exception {
-        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-        UUID id;
-        try {
-            id = UUID.fromString(ctx.getPathParam("id"));
-        } catch (IllegalArgumentException e) {
-            return HttpResponse.badRequest("Invalid ID format");
-        }
-        boolean ok = adminDao.rejectClaimOrLab(id, "CLAIM", auth != null ? auth.getUserId() : null);
-        if (!ok) {
-            return HttpResponse.notFound("Claim request not found or already processed");
-        }
-        return HttpResponse.ok(Map.of("status", "REJECTED", "id", id.toString()));
-    }
-
-    public HttpResponse approveLab(RequestContext ctx) throws Exception {
-        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-        UUID id;
-        try {
-            id = UUID.fromString(ctx.getPathParam("id"));
-        } catch (IllegalArgumentException e) {
-            return HttpResponse.badRequest("Invalid lab ID format");
-        }
-        boolean ok = adminDao.approveClaimOrLab(id, "LAB_SIGNUP", auth != null ? auth.getUserId() : null);
-        if (!ok) {
-            return HttpResponse.notFound("Lab not found");
-        }
+    public HttpResponse reactivateLab(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid lab ID format");
+        boolean ok = adminDao.reactivateLab(id, actorId(ctx));
+        if (!ok) return HttpResponse.notFound("Lab not found");
         return HttpResponse.ok(Map.of("status", "APPROVED", "labId", id.toString()));
     }
 
-    public HttpResponse rejectLab(RequestContext ctx) throws Exception {
-        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-        UUID id;
+    public HttpResponse suspendStudent(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid user ID format");
+        String reason = readReasonOptional(ctx);
+        boolean ok = adminDao.suspendStudent(id, reason, actorId(ctx));
+        if (!ok) return HttpResponse.notFound("Student not found");
+        return HttpResponse.ok(Map.of("isActive", false, "userId", id.toString()));
+    }
+
+    public HttpResponse reactivateStudent(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid user ID format");
+        boolean ok = adminDao.reactivateStudent(id, actorId(ctx));
+        if (!ok) return HttpResponse.notFound("Student not found");
+        return HttpResponse.ok(Map.of("isActive", true, "userId", id.toString()));
+    }
+
+    public HttpResponse getOffers(RequestContext ctx) throws Exception {
+        String search = ctx.getQueryParam("q");
+        String labIdStr = ctx.getQueryParam("labId");
+        UUID labId = null;
+        if (labIdStr != null && !labIdStr.isBlank() && !"ALL".equalsIgnoreCase(labIdStr)) {
+            labId = parseUuid(labIdStr);
+            if (labId == null) return HttpResponse.badRequest("Invalid labId filter");
+        }
+        String city = ctx.getQueryParam("city");
+        String status = ctx.getQueryParam("status");
+        return HttpResponse.ok(adminDao.getOffers(search, labId, city, status));
+    }
+
+    public HttpResponse getOfferDetail(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid offer ID format");
+        var opt = adminDao.getOfferDetail(id);
+        if (opt.isEmpty()) return HttpResponse.notFound("Offer not found");
+        return HttpResponse.ok(opt.get());
+    }
+
+    public HttpResponse hideOffer(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid offer ID format");
+        String reason = readReasonOptional(ctx);
+        if (reason == null || reason.isBlank()) {
+            return HttpResponse.badRequest("A reason is required to hide an offer.");
+        }
+        boolean ok = adminDao.hideOffer(id, reason, actorId(ctx));
+        if (!ok) return HttpResponse.notFound("Offer not found");
+        return HttpResponse.ok(Map.of("isHidden", true, "offerId", id.toString()));
+    }
+
+    public HttpResponse restoreOffer(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid offer ID format");
+        boolean ok = adminDao.restoreOffer(id, actorId(ctx));
+        if (!ok) return HttpResponse.notFound("Offer not found");
+        return HttpResponse.ok(Map.of("isHidden", false, "offerId", id.toString()));
+    }
+
+    private static String readReasonOptional(RequestContext ctx) {
         try {
-            id = UUID.fromString(ctx.getPathParam("id"));
+            String raw = ctx.getBodyAsString();
+            if (raw == null || raw.isBlank()) return "";
+            ReasonReq req = ctx.parseJsonBody(ReasonReq.class);
+            return req != null && req.reason() != null ? req.reason().trim() : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static UUID parseUuid(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return UUID.fromString(value.trim());
         } catch (IllegalArgumentException e) {
-            return HttpResponse.badRequest("Invalid lab ID format");
+            return null;
         }
-        boolean ok = adminDao.rejectClaimOrLab(id, "LAB_SIGNUP", auth != null ? auth.getUserId() : null);
-        if (!ok) {
-            return HttpResponse.notFound("Lab not found");
-        }
-        return HttpResponse.ok(Map.of("status", "REJECTED", "labId", id.toString()));
     }
 
-    public HttpResponse getRules(RequestContext ctx) throws Exception {
-        return HttpResponse.ok(adminDao.getRules());
-    }
-
-    public record SaveRulesReq(
-            String publicationMode,
-            Integer confidenceThreshold,
-            Boolean blockDuplicates,
-            Boolean flagFreeEmail,
-            Boolean showSourceOnOffers
-    ) {}
-
-    public HttpResponse saveRules(RequestContext ctx) throws Exception {
+    private static UUID actorId(RequestContext ctx) {
         AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
-        SaveRulesReq req = ctx.parseJsonBody(SaveRulesReq.class);
-        if (req == null) {
-            return HttpResponse.badRequest("Rules payload is required");
-        }
-        Map<String, String> updates = new LinkedHashMap<>();
-        if (req.publicationMode() != null && !req.publicationMode().isBlank()) {
-            String mode = req.publicationMode().trim().toUpperCase(Locale.ROOT);
-            if (!Set.of("ALWAYS_REVIEW", "ABOVE_THRESHOLD", "TRUSTED_SOURCES_ONLY").contains(mode)) {
-                return HttpResponse.badRequest("Invalid publication mode: " + mode);
-            }
-            updates.put("publication_mode", mode);
-        }
-        if (req.confidenceThreshold() != null) {
-            int clamped = Math.max(50, Math.min(100, req.confidenceThreshold()));
-            updates.put("confidence_threshold", String.valueOf(clamped));
-        }
-        if (req.blockDuplicates() != null) {
-            updates.put("block_duplicates", String.valueOf(req.blockDuplicates()));
-        }
-        if (req.flagFreeEmail() != null) {
-            updates.put("flag_free_email", String.valueOf(req.flagFreeEmail()));
-        }
-        if (req.showSourceOnOffers() != null) {
-            updates.put("show_source_on_offers", String.valueOf(req.showSourceOnOffers()));
-        }
-        return HttpResponse.ok(adminDao.saveRules(updates, auth != null ? auth.getUserId() : null));
+        return auth != null ? auth.getUserId() : null;
     }
 }

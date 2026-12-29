@@ -80,8 +80,8 @@ public class LabDashboardService {
                 ))
                 .toList();
 
-        // 3. Lab status check (PENDING or REJECTED)
-        if ("PENDING".equalsIgnoreCase(labStatus) || "REJECTED".equalsIgnoreCase(labStatus)) {
+        // 3. Lab status check (REJECTED)
+        if ("REJECTED".equalsIgnoreCase(labStatus)) {
             return new LabDashboardResponse(
                     "Welcome, " + sanitizeName(userFullName),
                     sanitizeName(userFullName),

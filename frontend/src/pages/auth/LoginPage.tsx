@@ -61,11 +61,7 @@ export const LoginPage: React.FC = () => {
       if (authData.user.role === 'STUDENT') {
         navigate('/onboarding/cv');
       } else if (authData.user.role === 'LAB') {
-        if (authData.user.isLabApproved) {
-          navigate('/lab/dashboard');
-        } else {
-          navigate('/lab/pending');
-        }
+        navigate('/lab/dashboard');
       } else if (authData.user.role === 'ADMIN') {
         navigate('/admin/overview');
       }

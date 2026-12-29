@@ -50,7 +50,7 @@ class ApiService {
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
-      if (data && (data.status === 'PENDING' || data.status === 'REJECTED')) {
+      if (data && data.status === 'REJECTED') {
         return data as any;
       }
       if (data && (data.error || data.message)) {

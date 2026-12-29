@@ -102,24 +102,7 @@ public final class BadgeDao {
 
     public Map<String, Integer> getBadgesForAdmin() throws SQLException {
         Map<String, Integer> badges = new HashMap<>();
-        Connection conn = pool.acquire();
-        try {
-            // Count pending claim requests and pending lab verifications
-            int claimsCount = 0;
-            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM claim_requests WHERE status = 'PENDING'")) {
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) claimsCount += rs.getInt(1);
-                }
-            }
-            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM labs WHERE status = 'PENDING'")) {
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) claimsCount += rs.getInt(1);
-                }
-            }
-            badges.put("claims", claimsCount);
-        } finally {
-            pool.release(conn);
-        }
+        badges.put("claims", 0);
         return badges;
     }
 }

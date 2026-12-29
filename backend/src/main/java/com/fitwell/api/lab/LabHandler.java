@@ -139,9 +139,6 @@ public final class LabHandler {
         if (membershipOpt.isEmpty()) {
             return HttpResponse.notFound("Lab not found");
         }
-        if (!labDao.isLabApproved(labId)) {
-            return HttpResponse.forbidden("Your lab is pending approval. You cannot publish offers until verified.");
-        }
 
         CreateLabOfferRequest req = ctx.parseJsonBody(CreateLabOfferRequest.class);
         if (req == null || req.title() == null || req.title().isBlank()) {
@@ -205,9 +202,6 @@ public final class LabHandler {
         if (labId == null) {
             return HttpResponse.forbidden("User is not a member of any laboratory");
         }
-        if (!labDao.isLabApproved(labId)) {
-            return HttpResponse.forbidden("Your lab is pending approval. You cannot publish offers until verified.");
-        }
         UUID offerId;
         try {
             offerId = UUID.fromString(ctx.getPathParam("id"));
@@ -241,9 +235,6 @@ public final class LabHandler {
         if (membershipOpt.isEmpty()) {
             return HttpResponse.notFound("Lab not found");
         }
-        if (!labDao.isLabApproved(labId)) {
-            return HttpResponse.forbidden("Your lab is pending approval. You cannot delete offers until verified.");
-        }
         UUID offerId;
         try {
             offerId = UUID.fromString(ctx.getPathParam("id"));
@@ -269,9 +260,6 @@ public final class LabHandler {
         UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
         if (labId == null) {
             return HttpResponse.forbidden("User is not a member of any laboratory");
-        }
-        if (!labDao.isLabApproved(labId)) {
-            return HttpResponse.forbidden("Your lab request is pending approval.");
         }
         return HttpResponse.ok(labDashboardService.getWeekInterviews(labId));
     }
@@ -310,10 +298,6 @@ public final class LabHandler {
         UUID labId = resolveLabId(auth, ctx.getHeader("X-Lab-Id"));
         if (labId == null) {
             return HttpResponse.forbidden("User is not a member of any laboratory");
-        }
-
-        if (!labDao.isLabApproved(labId)) {
-            return HttpResponse.forbidden("Your lab request is pending approval. You cannot view candidates until verified.");
         }
 
         if (candidateDao == null) {
