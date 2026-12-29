@@ -1,0 +1,310 @@
+package com.fitwell.dao;
+
+import com.fitwell.core.db.ConnectionPool;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.UUID;
+
+public final class MessageDao {
+
+    private final ConnectionPool pool;
+
+    public MessageDao(ConnectionPool pool) {
+        this.pool = pool;
+    }
+
+    public boolean deleteMessage(UUID messageId, UUID threadId, UUID senderId)
+            throws SQLException {
+
+        String sql = """
+                DELETE FROM messages
+                WHERE id = ?
+                  AND thread_id = ?
+                  AND sender_id = ?
+                """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setObject(1, messageId);
+            stmt.setObject(2, threadId);
+            stmt.setObject(3, senderId);
+
+            return stmt.executeUpdate() > 0;
+        } finally {
+            pool.release(conn);
+        }
+    }
+
+    public UUID createOrGetThread(
+            UUID applicationId,
+            UUID studentUserId,
+            java.util.List<UUID> labUserIds) throws SQLException {
+
+        if (applicationId == null || studentUserId == null) {
+            throw new IllegalArgumentException("Application and student are required.");
+        }
+
+        Connection conn = pool.acquire();
+
+        try {
+            conn.setAutoCommit(false);
+
+            UUID threadId = null;
+
+            String findSql = """
+                        SELECT id
+                        FROM threads
+                        WHERE application_id = ?
+                        LIMIT 1
+                    """;
+
+            try (PreparedStatement ps = conn.prepareStatement(findSql)) {
+                ps.setObject(1, applicationId);
+
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        threadId = (UUID) rs.getObject("id");
+                    }
+                }
+            }
+
+            if (threadId == null) {
+                String insertSql = """
+                            INSERT INTO threads (application_id)
+                            VALUES (?)
+                            RETURNING id
+                        """;
+
+                try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                    ps.setObject(1, applicationId);
+
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            threadId = (UUID) rs.getObject("id");
+                        }
+                    }
+                }
+            }
+
+            String participantSql = """
+                        INSERT INTO thread_participants (thread_id, user_id)
+                        VALUES (?, ?)
+                        ON CONFLICT (thread_id, user_id) DO NOTHING
+                    """;
+
+            try (PreparedStatement ps = conn.prepareStatement(participantSql)) {
+                ps.setObject(1, threadId);
+                ps.setObject(2, studentUserId);
+                ps.executeUpdate();
+
+                if (labUserIds != null) {
+                    for (UUID userId : labUserIds) {
+                        if (userId == null)
+                            continue;
+
+                        ps.setObject(1, threadId);
+                        ps.setObject(2, userId);
+                        ps.executeUpdate();
+                    }
+                }
+            }
+
+            conn.commit();
+            return threadId;
+
+        } catch (SQLException | RuntimeException e) {
+            conn.rollback();
+            throw e;
+        } finally {
+            pool.release(conn);
+        }
+    }
+
+    public java.util.List<java.util.Map<String, Object>> findThreadsByUser(
+            UUID userId) throws SQLException {
+
+        java.util.List<java.util.Map<String, Object>> threads = new java.util.ArrayList<>();
+
+        String sql = """
+
+                SELECT
+                    t.id AS thread_id,
+                    t.application_id,
+                    t.created_at,
+                    COALESCE(l.name, o.employer, 'Research Partner') AS lab_name,
+                    o.title AS offer_title,
+                    m.content AS last_message,
+                    m.created_at AS last_message_at,
+                    m.sender_id AS last_sender_id
+                FROM thread_participants tp
+                JOIN threads t ON t.id = tp.thread_id
+                LEFT JOIN applications a ON a.id = t.application_id
+                LEFT JOIN offers o ON o.id = a.offer_id
+                LEFT JOIN labs l ON l.id = o.lab_id
+                LEFT JOIN LATERAL (
+                    SELECT content, created_at, sender_id
+                    FROM messages
+                    WHERE thread_id = t.id
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                ) m ON TRUE
+                WHERE tp.user_id = ?
+                ORDER BY COALESCE(m.created_at, t.created_at) DESC
+
+                    """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.util.Map<String, Object> thread = new java.util.HashMap<>();
+
+                    thread.put("id", rs.getObject("thread_id"));
+                    thread.put("applicationId", rs.getObject("application_id"));
+                    thread.put("labName", rs.getString("lab_name"));
+                    thread.put("offerTitle", rs.getString("offer_title"));
+                    thread.put("createdAt", rs.getTimestamp("created_at"));
+                    thread.put("lastMessage", rs.getString("last_message"));
+                    thread.put("lastMessageAt", rs.getTimestamp("last_message_at"));
+                    thread.put("lastSenderId", rs.getObject("last_sender_id"));
+
+                    threads.add(thread);
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+
+        return threads;
+    }
+
+    public java.util.List<java.util.Map<String, Object>> findMessagesByThread(
+            UUID threadId) throws SQLException {
+
+        java.util.List<java.util.Map<String, Object>> messages = new java.util.ArrayList<>();
+
+        String sql = """
+                    SELECT id, thread_id, sender_id, content, read_at, created_at
+                    FROM messages
+                    WHERE thread_id = ?
+                    ORDER BY created_at ASC
+                """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, threadId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.util.Map<String, Object> message = new java.util.HashMap<>();
+
+                    message.put("id", rs.getObject("id"));
+                    message.put("threadId", rs.getObject("thread_id"));
+                    message.put("senderId", rs.getObject("sender_id"));
+                    message.put("content", rs.getString("content"));
+                    message.put("readAt", rs.getTimestamp("read_at"));
+                    message.put("createdAt", rs.getTimestamp("created_at"));
+
+                    messages.add(message);
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+
+        return messages;
+    }
+
+    public UUID sendMessage(
+            UUID threadId,
+            UUID senderId,
+            String content) throws SQLException {
+
+        if (threadId == null || senderId == null
+                || content == null || content.isBlank()) {
+            throw new IllegalArgumentException("Invalid message data.");
+        }
+
+        String sql = """
+                    INSERT INTO messages (thread_id, sender_id, content)
+                    VALUES (?, ?, ?)
+                    RETURNING id
+                """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, threadId);
+            ps.setObject(2, senderId);
+            ps.setString(3, content.trim());
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return (UUID) rs.getObject("id");
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+
+        throw new SQLException("Message could not be created.");
+    }
+
+    public void markMessagesAsRead(
+            UUID threadId,
+            UUID userId) throws SQLException {
+
+        String sql = """
+                    UPDATE messages
+                    SET read_at = CURRENT_TIMESTAMP
+                    WHERE thread_id = ?
+                      AND sender_id <> ?
+                      AND read_at IS NULL
+                """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, threadId);
+            ps.setObject(2, userId);
+            ps.executeUpdate();
+        } finally {
+            pool.release(conn);
+        }
+    }
+
+    public boolean isParticipant(
+            UUID threadId,
+            UUID userId) throws SQLException {
+
+        String sql = """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM thread_participants
+                        WHERE thread_id = ?
+                          AND user_id = ?
+                    )
+                """;
+
+        Connection conn = pool.acquire();
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, threadId);
+            ps.setObject(2, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        } finally {
+            pool.release(conn);
+        }
+    }
+}
