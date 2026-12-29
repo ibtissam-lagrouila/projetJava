@@ -199,4 +199,41 @@ class MessageAssistantServiceTest {
         assertEquals(HttpStatus.BAD_GATEWAY,
                 assertThrows(GeminiException.class, () -> bad.analyzeStudentThread(tid, uid, false)).getStatus());
     }
+
+    @Test
+    @DisplayName("Detected interview keeps valid absolute date/time and blanks ambiguous values")
+    void detectedInterviewValidation() throws Exception {
+        MessageDao dao = mock(MessageDao.class);
+        GeminiClient gemini = new GeminiClient(mock(HttpClient.class), "KEY", "gemini-3.7-flash", Duration.ofSeconds(5));
+        MessageAssistantService service = new MessageAssistantService(dao, gemini);
+
+        // Prompt includes message timestamp in Africa/Casablanca for relative date resolution
+        java.time.Instant msgTime = java.time.Instant.parse("2026-12-29T10:00:00Z");
+        ThreadAssistantContext ctx = new ThreadAssistantContext(
+                UUID.randomUUID(), "AI Lab", true, List.of(),
+                List.of(new ThreadMessageRow(UUID.randomUUID(), UUID.randomUUID(), "STUDENT",
+                        "Tomorrow at 10:00 works for me!", msgTime))
+        );
+        String prompt = service.buildSanitizedConversationPrompt(ctx);
+        assertTrue(prompt.contains("2026-12-29 11:00 Africa/Casablanca"));
+
+        // Valid date/time
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var validNode = mapper.readTree("""
+                {"detected":true,"date":"2026-12-30","time":"10:00","summary":"Agreed for tomorrow at 10:00."}
+                """);
+        var valid = service.parseDetectedInterview(validNode);
+        assertTrue(valid.detected());
+        assertEquals("2026-12-30", valid.date());
+        assertEquals("10:00", valid.time());
+
+        // Ambiguous / invalid values must become "" (never guess)
+        var ambiguousNode = mapper.readTree("""
+                {"detected":true,"date":"next week","time":"25:99","summary":"Mentioned meeting soon."}
+                """);
+        var ambiguous = service.parseDetectedInterview(ambiguousNode);
+        assertTrue(ambiguous.detected());
+        assertEquals("", ambiguous.date());
+        assertEquals("", ambiguous.time());
+    }
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Video } from 'lucide-react';
+import { Video, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../../services/api';
 import { LabInterviewItem, LabWeekInterviews } from '../../types';
 
@@ -50,12 +50,13 @@ export const LabInterviewsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<LabWeekInterviews | null>(null);
+  const [weekStartParam, setWeekStartParam] = useState<string | undefined>(undefined);
 
-  const load = async () => {
+  const load = async (targetWeek?: string) => {
     setLoading(true);
     setError(null);
     try {
-      setData(await api.getLabInterviews());
+      setData(await api.getLabInterviews(undefined, targetWeek));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load interviews');
     } finally {
@@ -66,15 +67,15 @@ export const LabInterviewsPage: React.FC = () => {
   const confirmInterview = async (interviewId: string) => {
     try {
       await api.confirmLabInterview(interviewId);
-      setData(await api.getLabInterviews());
+      setData(await api.getLabInterviews(undefined, weekStartParam));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to confirm interview');
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load(weekStartParam);
+  }, [weekStartParam]);
 
   if (loading) {
     return <p className="py-24 text-center text-sm text-[#66554D]">Loading interviews...</p>;
@@ -84,7 +85,7 @@ export const LabInterviewsPage: React.FC = () => {
     return (
       <div className="max-w-md mx-auto bg-[#E2CEB0] border border-[#C5AE90] p-6 rounded-2xl text-center">
         <p className="text-sm text-[#66554D] mb-4">{error || 'Interviews are unavailable'}</p>
-        <button type="button" onClick={load} className="px-5 py-2.5 bg-[#791E2D] text-white rounded-lg text-sm font-semibold">
+        <button type="button" onClick={() => load(weekStartParam)} className="px-5 py-2.5 bg-[#791E2D] text-white rounded-lg text-sm font-semibold">
           Retry
         </button>
       </div>
@@ -108,12 +109,42 @@ export const LabInterviewsPage: React.FC = () => {
 
   return (
     <div className="text-[#241814]">
-      <header className="mb-8">
-        <span className="text-xs uppercase tracking-wider text-[#8A756D] font-semibold">Interviews</span>
-        <h1 className="font-serif text-3xl md:text-4xl font-bold mt-1">Week of {monthLabel(data.weekStart)}</h1>
-        <p className="text-sm text-[#66554D] mt-1">
-          {confirmedThisWeek} confirmed this week · {awaitingThisWeek} awaiting confirmation
-        </p>
+      <header className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <span className="text-xs uppercase tracking-wider text-[#8A756D] font-semibold">Interviews</span>
+          <h1 className="font-serif text-3xl md:text-4xl font-bold mt-1">Week of {monthLabel(data.weekStart)}</h1>
+          <p className="text-sm text-[#66554D] mt-1">
+            {confirmedThisWeek} confirmed this week · {awaitingThisWeek} awaiting confirmation
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 bg-[#E2CEB0] border border-[#C5AE90] p-1 rounded-xl shrink-0">
+          <button
+            type="button"
+            aria-label="Previous week"
+            onClick={() => setWeekStartParam(addDays(data.weekStart, -7))}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#241814] hover:bg-[#EFE5D5] transition"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Prev</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setWeekStartParam(undefined)}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#5B1421] text-white hover:bg-[#470f1a] transition"
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            aria-label="Next week"
+            onClick={() => setWeekStartParam(addDays(data.weekStart, 7))}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#241814] hover:bg-[#EFE5D5] transition"
+          >
+            <span>Next</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       <div className="grid grid-cols-2 sm:grid-cols-7 gap-3">

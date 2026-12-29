@@ -213,12 +213,13 @@ class ApiService {
     return data;
   }
 
-  async getLabInterviews(labId?: string): Promise<LabWeekInterviews> {
+  async getLabInterviews(labId?: string, weekStart?: string): Promise<LabWeekInterviews> {
     const headers = this.getHeaders();
     if (labId) {
       headers['X-Lab-Id'] = labId;
     }
-    const res = await fetch('/api/lab/interviews', {
+    const query = weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : '';
+    const res = await fetch(`/api/lab/interviews${query}`, {
       headers,
       credentials: 'include',
       cache: 'no-store',
@@ -301,7 +302,7 @@ class ApiService {
 
   async inviteCandidateToInterview(
     applicationId: string,
-    payload: { scheduledTime?: string; locationOrLink?: string; notes?: string },
+    payload: { scheduledTime?: string; locationOrLink?: string; notes?: string; candidateAgreed?: boolean },
     labId?: string
   ): Promise<any> {
     const headers = this.getHeaders();

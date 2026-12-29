@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trash2, ExternalLink } from 'lucide-react';
+import { Trash2, ExternalLink, Calendar, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { MessageAssistantPanel } from '../../components/messages/MessageAssistantPanel';
+import { MessageAssistantPanel, DetectedInterview } from '../../components/messages/MessageAssistantPanel';
+import { ScheduleInterviewModal } from '../../components/lab/ScheduleInterviewModal';
 
 interface LabConversation {
   id: string;
@@ -38,6 +39,14 @@ export const LabMessagesPage: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [detectedInterview, setDetectedInterview] = useState<DetectedInterview | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleDefaults, setScheduleDefaults] = useState<{ date: string; time: string; notes: string }>({
+    date: '',
+    time: '',
+    notes: '',
+  });
+  const [scheduleBanner, setScheduleBanner] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
 
   const getHeaders = (): HeadersInit => {
     const token = localStorage.getItem('fitwell_token');
@@ -115,6 +124,8 @@ export const LabMessagesPage: React.FC = () => {
     setMessages([]);
     setError('');
     setConfirmDeleteId(null);
+    setDetectedInterview(null);
+    setScheduleBanner(null);
 
     try {
       const res = await fetch(`/api/lab/messages/${id}`, {
@@ -275,15 +286,80 @@ export const LabMessagesPage: React.FC = () => {
               </p>
             </div>
             {selectedConversation?.applicationId && (
-              <Link
-                to={`/lab/candidates/${selectedConversation.applicationId}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFE7D8] hover:bg-white border border-[#C5AE90] text-xs font-semibold text-[#5B1421] shrink-0 transition"
-              >
-                <span>View profile</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleDefaults({ date: '', time: '', notes: '' });
+                    setScheduleOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#751D32] hover:bg-[#5B1627] text-white text-xs font-semibold transition"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Schedule interview</span>
+                </button>
+                <Link
+                  to={`/lab/candidates/${selectedConversation.applicationId}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFE7D8] hover:bg-white border border-[#C5AE90] text-xs font-semibold text-[#5B1421] transition"
+                >
+                  <span>View profile</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             )}
           </div>
+
+          {scheduleBanner && (
+            <div
+              role="status"
+              className={`mx-4 mt-3 p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                scheduleBanner.type === 'warn'
+                  ? 'bg-amber-100 border-amber-300 text-amber-900'
+                  : 'bg-emerald-100 border-emerald-300 text-emerald-900'
+              }`}
+            >
+              {scheduleBanner.type === 'warn' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span>{scheduleBanner.text}</span>
+            </div>
+          )}
+
+          {selectedConversation?.applicationId && detectedInterview?.detected && (
+            <div
+              data-testid="interview-detected-card"
+              className="mx-4 mt-3 p-3.5 rounded-xl bg-[#5B1421] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-xs font-bold flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[#E8D5B9]" />
+                  <span>Interview detected</span>
+                </div>
+                <p className="text-xs text-white/90">
+                  {detectedInterview.date || 'Date to confirm'} · {detectedInterview.time || 'Time to confirm'}
+                </p>
+                {detectedInterview.summary && (
+                  <p className="text-[11px] text-[#E8D5B9]/90 truncate">{detectedInterview.summary}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleDefaults({
+                    date: detectedInterview.date || '',
+                    time: detectedInterview.time || '',
+                    notes: detectedInterview.summary || '',
+                  });
+                  setScheduleOpen(true);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[#E8D5B9] hover:bg-white text-[#5B1421] text-xs font-bold shrink-0 transition"
+              >
+                Add to calendar
+              </button>
+            </div>
+          )}
 
           <div className="flex-1 p-4 space-y-3 overflow-y-auto" aria-live="polite">
             {error && (
@@ -401,6 +477,7 @@ export const LabMessagesPage: React.FC = () => {
             threadId={selectedId}
             lastMessageId={lastMessageId}
             onSelectSuggestion={(text) => setNewMessage(text)}
+            onDetectedInterview={(det) => setDetectedInterview(det)}
           />
 
           <div className="bg-[#E8D5B9] rounded-2xl p-3 border border-[#C5AE90]">
@@ -410,6 +487,27 @@ export const LabMessagesPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Schedule Interview Modal (shared by "Schedule interview" and "Add to calendar") */}
+      {selectedConversation?.applicationId && (
+        <ScheduleInterviewModal
+          open={scheduleOpen}
+          applicationId={selectedConversation.applicationId}
+          candidateName={selectedConversation.studentName || 'Candidate'}
+          offerTitle={selectedConversation.offerTitle}
+          initialDate={scheduleDefaults.date}
+          initialTime={scheduleDefaults.time}
+          initialNotes={scheduleDefaults.notes}
+          onClose={() => setScheduleOpen(false)}
+          onScheduled={(result) => {
+            setScheduleBanner(
+              result.conflictWarning
+                ? { type: 'warn', text: `Interview saved (${result.interviewStatus}). Warning: ${result.conflictWarning}` }
+                : { type: 'ok', text: `Interview saved (${result.interviewStatus}) and added to your calendar.` }
+            );
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

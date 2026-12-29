@@ -261,7 +261,20 @@ public final class LabHandler {
         if (labId == null) {
             return HttpResponse.forbidden("User is not a member of any laboratory");
         }
-        return HttpResponse.ok(labDashboardService.getWeekInterviews(labId));
+        var membershipOpt = labMemberDao.findByUserAndLab(auth.getUserId(), labId);
+        if (membershipOpt.isEmpty()) {
+            return HttpResponse.notFound("Lab not found");
+        }
+        LocalDate weekStart = null;
+        String weekStartParam = ctx.getQueryParam("weekStart");
+        if (weekStartParam != null && !weekStartParam.isBlank()) {
+            try {
+                weekStart = LocalDate.parse(weekStartParam.trim());
+            } catch (Exception e) {
+                return HttpResponse.badRequest("Invalid weekStart date format (expected YYYY-MM-DD)");
+            }
+        }
+        return HttpResponse.ok(labDashboardService.getWeekInterviews(labId, weekStart));
     }
 
     public HttpResponse confirmInterview(RequestContext ctx) throws Exception {
@@ -481,6 +494,10 @@ public final class LabHandler {
         if (labId == null) {
             return HttpResponse.forbidden("User is not a member of any laboratory");
         }
+        var membershipOpt = labMemberDao.findByUserAndLab(auth.getUserId(), labId);
+        if (membershipOpt.isEmpty()) {
+            return HttpResponse.notFound("Lab not found");
+        }
 
         String appIdStr = ctx.getPathParam("id");
         UUID appId;
@@ -490,7 +507,7 @@ public final class LabHandler {
             return HttpResponse.badRequest("Invalid application ID");
         }
 
-        record InviteReq(String scheduledTime, String locationOrLink, String notes) {}
+        record InviteReq(String scheduledTime, String locationOrLink, String notes, Boolean candidateAgreed) {}
         InviteReq req = ctx.parseJsonBody(InviteReq.class);
 
         java.time.Instant schedTime = null;
@@ -498,9 +515,9 @@ public final class LabHandler {
             try {
                 schedTime = java.time.Instant.parse(req.scheduledTime());
             } catch (Exception e) {
-                // If local datetime string without Z, attempt parse
                 try {
-                    schedTime = java.time.LocalDateTime.parse(req.scheduledTime()).atZone(java.time.ZoneId.of("Africa/Casablanca")).toInstant();
+                    schedTime = java.time.LocalDateTime.parse(req.scheduledTime())
+                            .atZone(java.time.ZoneId.of("Africa/Casablanca")).toInstant();
                 } catch (Exception ignored) {}
             }
         }
@@ -508,8 +525,11 @@ public final class LabHandler {
             schedTime = java.time.Instant.now().plusSeconds(86400 * 3); // 3 days in advance default
         }
 
+        boolean confirmed = req != null && Boolean.TRUE.equals(req.candidateAgreed());
+        String interviewStatus = confirmed ? "CONFIRMED" : "PROPOSED";
+
         String link = req != null && req.locationOrLink() != null && !req.locationOrLink().isBlank()
-                ? req.locationOrLink()
+                ? req.locationOrLink().trim()
                 : "https://meet.fitwell.ma/genomics-interview";
         String notes = req != null ? req.notes() : null;
 
@@ -517,20 +537,30 @@ public final class LabHandler {
             return HttpResponse.badRequest("Interview service unavailable");
         }
 
-        UUID intId = interviewDao.scheduleInterview(labId, appId, schedTime, link, notes, auth.getUserId());
+        UUID intId = interviewDao.scheduleInterview(labId, appId, schedTime, link, notes, confirmed, auth.getUserId());
         if (intId == null) {
             return HttpResponse.notFound("Candidate application not found");
         }
 
-        return HttpResponse.ok(Map.of(
-                "interviewId", intId.toString(),
-                "applicationId", appId.toString(),
-                "status", "INTERVIEW",
-                "interviewStatus", "PROPOSED",
-                "scheduledTime", schedTime.toString(),
-                "locationOrLink", link,
-                "message", "Candidate invited to interview successfully"
-        ));
+        var conflicts = interviewDao.findConflictingInterviews(labId, appId, schedTime);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("interviewId", intId.toString());
+        resp.put("applicationId", appId.toString());
+        resp.put("status", "INTERVIEW");
+        resp.put("interviewStatus", interviewStatus);
+        resp.put("scheduledTime", schedTime.toString());
+        resp.put("locationOrLink", link);
+        resp.put("conflicts", conflicts);
+        if (!conflicts.isEmpty()) {
+            var first = conflicts.get(0);
+            resp.put("conflictWarning",
+                    "You already have another interview scheduled around this time with "
+                            + first.studentName() + " (" + first.offerTitle() + ").");
+        }
+        resp.put("message", confirmed
+                ? "Interview confirmed and added to calendar"
+                : "Candidate invited to interview successfully");
+        return HttpResponse.ok(resp);
     }
 
     private UUID resolveLabId(AuthContext auth, String headerLabId) throws Exception {

@@ -295,15 +295,26 @@ public final class OfferDao {
                     SELECT a.id, a.status, a.next_step_calc, a.created_at,
                            o.title AS offer_title, o.closes_at,
                            l.name AS lab_name,
-                           i.scheduled_time
+                           i.scheduled_time, i.status AS interview_status
                     FROM applications a
                     JOIN offers o ON a.offer_id = o.id
                     JOIN labs l ON o.lab_id = l.id
-                    LEFT JOIN interviews i ON i.application_id = a.id
+                    LEFT JOIN LATERAL (
+                        SELECT scheduled_time, status
+                        FROM interviews
+                        WHERE application_id = a.id AND status <> 'CANCELLED'
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                    ) i ON TRUE
                     WHERE a.student_id = ?
-                    ORDER BY a.last_activity_at DESC
-                    LIMIT 5
+                    ORDER BY CASE WHEN a.status = 'INTERVIEW' THEN 0 ELSE 1 END,
+                             i.scheduled_time ASC NULLS LAST,
+                             a.last_activity_at DESC
+                    LIMIT 8
                 """;
+
+        java.time.ZoneId casablanca = java.time.ZoneId.of("Africa/Casablanca");
+        DateTimeFormatter interviewFmt = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.ENGLISH).withZone(casablanca);
 
         List<WeeklyActionItem> actions = new ArrayList<>();
         Connection conn = pool.acquire();
@@ -315,18 +326,21 @@ public final class OfferDao {
                     String offerTitle = rs.getString("offer_title");
                     String labName = rs.getString("lab_name");
                     java.sql.Timestamp scheduled = rs.getTimestamp("scheduled_time");
+                    String interviewStatus = rs.getString("interview_status");
                     java.sql.Date closesAt = rs.getDate("closes_at");
 
-                    if ("INTERVIEW".equalsIgnoreCase(status)) {
+                    if ("INTERVIEW".equalsIgnoreCase(status) || scheduled != null) {
                         String deadline = scheduled != null
-                                ? new java.text.SimpleDateFormat("EEE d", Locale.ENGLISH).format(scheduled)
+                                ? interviewFmt.format(scheduled.toInstant())
                                 : "soon";
+                        boolean isConfirmed = "CONFIRMED".equalsIgnoreCase(interviewStatus);
+                        String title = (isConfirmed ? "Confirmed interview, " : "Interview proposed, ") + labName;
                         actions.add(new WeeklyActionItem(
                                 UUID.randomUUID().toString(),
-                                "Confirm interview slot, " + labName,
+                                title,
                                 deadline,
                                 "INTERVIEW",
-                                false,
+                                !isConfirmed,
                                 "/student/applications"));
                     } else if ("DRAFT".equalsIgnoreCase(status)) {
                         String deadline = closesAt != null
@@ -470,7 +484,17 @@ public final class OfferDao {
             String sourceUrl,
             String coverLetter,
             java.time.Instant createdAt,
-            java.time.Instant sentAt) {
+            java.time.Instant sentAt,
+            java.time.Instant interviewScheduledTime,
+            String interviewStatus,
+            String interviewLink) {
+        public StudentApplicationItem(
+                UUID id, UUID offerId, String offerTitle, String labName, String location,
+                int durationMonths, String status, String nextStepCalc, String sourceName,
+                String sourceUrl, String coverLetter, java.time.Instant createdAt, java.time.Instant sentAt) {
+            this(id, offerId, offerTitle, labName, location, durationMonths, status, nextStepCalc,
+                 sourceName, sourceUrl, coverLetter, createdAt, sentAt, null, null, null);
+        }
     }
 
     public StudentApplicationItem submitApplication(UUID studentProfileId, UUID offerId, String coverLetter)
@@ -580,11 +604,21 @@ public final class OfferDao {
                     SELECT a.id, a.offer_id, a.status, a.next_step_calc, a.created_at, a.sent_at,
                            o.title AS offer_title, o.location, o.duration_months,
                            COALESCE(l.name, 'Recruteur') AS lab_name,
-                           s.name AS source_name, o.source_url,a.cover_letter
+                           s.name AS source_name, o.source_url, a.cover_letter,
+                           i.scheduled_time AS interview_scheduled_time,
+                           i.status AS interview_status,
+                           i.location_or_link AS interview_link
                     FROM applications a
                     JOIN offers o ON a.offer_id = o.id
                     LEFT JOIN labs l ON o.lab_id = l.id
                     LEFT JOIN sources s ON o.source_id = s.id
+                    LEFT JOIN LATERAL (
+                        SELECT scheduled_time, status, location_or_link
+                        FROM interviews
+                        WHERE application_id = a.id AND status <> 'CANCELLED'
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                    ) i ON TRUE
                     WHERE a.student_id = ?
                     ORDER BY a.last_activity_at DESC
                 """;
@@ -594,6 +628,7 @@ public final class OfferDao {
             ps.setObject(1, studentProfileId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    java.sql.Timestamp intTs = rs.getTimestamp("interview_scheduled_time");
                     list.add(new StudentApplicationItem(
                             (UUID) rs.getObject("id"),
                             (UUID) rs.getObject("offer_id"),
@@ -607,7 +642,10 @@ public final class OfferDao {
                             rs.getString("source_url"),
                             rs.getString("cover_letter"),
                             rs.getTimestamp("created_at") != null ? rs.getTimestamp("created_at").toInstant() : null,
-                            rs.getTimestamp("sent_at") != null ? rs.getTimestamp("sent_at").toInstant() : null));
+                            rs.getTimestamp("sent_at") != null ? rs.getTimestamp("sent_at").toInstant() : null,
+                            intTs != null ? intTs.toInstant() : null,
+                            rs.getString("interview_status"),
+                            rs.getString("interview_link")));
                 }
             }
         } finally {

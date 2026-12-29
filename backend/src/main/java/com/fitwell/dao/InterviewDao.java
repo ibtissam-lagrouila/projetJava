@@ -192,8 +192,64 @@ public final class InterviewDao {
         }
     }
 
+    public record InterviewConflict(
+            UUID interviewId,
+            UUID applicationId,
+            String studentName,
+            String offerTitle,
+            Instant scheduledTime,
+            String status
+    ) {}
+
+    public List<InterviewConflict> findConflictingInterviews(UUID labId, UUID excludeApplicationId, Instant scheduledTime) throws SQLException {
+        if (labId == null || scheduledTime == null) return List.of();
+        String sql = """
+            SELECT i.id, i.application_id, COALESCE(sp.full_name, u.email, 'Candidate') AS student_name,
+                   o.title AS offer_title, i.scheduled_time, i.status
+            FROM interviews i
+            JOIN applications a ON i.application_id = a.id
+            JOIN offers o ON a.offer_id = o.id
+            JOIN student_profiles sp ON a.student_id = sp.id
+            JOIN users u ON sp.user_id = u.id
+            WHERE o.lab_id = ?
+              AND a.id <> ?
+              AND i.status <> 'CANCELLED'
+              AND ABS(EXTRACT(EPOCH FROM (i.scheduled_time - ?))) < 3600
+            ORDER BY i.scheduled_time ASC
+        """;
+        List<InterviewConflict> conflicts = new ArrayList<>();
+        Connection conn = pool.acquire();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, labId);
+            ps.setObject(2, excludeApplicationId != null ? excludeApplicationId : new UUID(0L, 0L));
+            ps.setTimestamp(3, Timestamp.from(scheduledTime));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Timestamp ts = rs.getTimestamp("scheduled_time");
+                    conflicts.add(new InterviewConflict(
+                            (UUID) rs.getObject("id"),
+                            (UUID) rs.getObject("application_id"),
+                            rs.getString("student_name"),
+                            rs.getString("offer_title"),
+                            ts != null ? ts.toInstant() : scheduledTime,
+                            rs.getString("status")
+                    ));
+                }
+            }
+        } finally {
+            pool.release(conn);
+        }
+        return conflicts;
+    }
+
     public UUID scheduleInterview(UUID labId, UUID applicationId, Instant scheduledTime, String locationOrLink, String notes, UUID actorUserId) throws SQLException {
+        return scheduleInterview(labId, applicationId, scheduledTime, locationOrLink, notes, false, actorUserId);
+    }
+
+    public UUID scheduleInterview(UUID labId, UUID applicationId, Instant scheduledTime, String locationOrLink, String notes, boolean confirmed, UUID actorUserId) throws SQLException {
         if (labId == null || applicationId == null) return null;
+
+        String targetInterviewStatus = confirmed ? "CONFIRMED" : "PROPOSED";
 
         String checkSql = """
             SELECT a.status, a.offer_id
@@ -211,14 +267,14 @@ public final class InterviewDao {
 
         String insertInterviewSql = """
             INSERT INTO interviews (id, application_id, scheduled_time, location_or_link, status, preparation_notes, created_at)
-            VALUES (?, ?, ?, ?, 'PROPOSED', ?, CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         """;
 
         String updateInterviewSql = """
             UPDATE interviews
             SET scheduled_time = ?,
                 location_or_link = ?,
-                status = 'PROPOSED',
+                status = ?,
                 preparation_notes = ?
             WHERE id = ?
         """;
@@ -272,8 +328,9 @@ public final class InterviewDao {
                     try (PreparedStatement psUpd = conn.prepareStatement(updateInterviewSql)) {
                         psUpd.setTimestamp(1, effectiveTime);
                         psUpd.setString(2, effectiveLink);
-                        psUpd.setString(3, notes);
-                        psUpd.setObject(4, interviewId);
+                        psUpd.setString(3, targetInterviewStatus);
+                        psUpd.setString(4, notes);
+                        psUpd.setObject(5, interviewId);
                         psUpd.executeUpdate();
                     }
                 } else {
@@ -283,7 +340,8 @@ public final class InterviewDao {
                         psIns.setObject(2, applicationId);
                         psIns.setTimestamp(3, effectiveTime);
                         psIns.setString(4, effectiveLink);
-                        psIns.setString(5, notes);
+                        psIns.setString(5, targetInterviewStatus);
+                        psIns.setString(6, notes);
                         psIns.executeUpdate();
                     }
                 }
@@ -297,7 +355,8 @@ public final class InterviewDao {
                     psEvt.setObject(1, UUID.randomUUID());
                     psEvt.setObject(2, applicationId);
                     psEvt.setString(3, oldStatus != null ? oldStatus : "SHORTLISTED");
-                    psEvt.setString(4, "Interview proposed for " + (scheduledTime != null ? scheduledTime.toString() : "TBD"));
+                    String actionLabel = confirmed ? "Interview confirmed for " : "Interview proposed for ";
+                    psEvt.setString(4, actionLabel + (scheduledTime != null ? scheduledTime.toString() : "TBD"));
                     psEvt.setObject(5, actorUserId);
                     psEvt.executeUpdate();
                 }

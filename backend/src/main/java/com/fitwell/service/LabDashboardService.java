@@ -473,10 +473,15 @@ public class LabDashboardService {
     }
 
     public WeekInterviewsResponse getWeekInterviews(UUID labId) throws SQLException {
-        ZonedDateTime zdt = clock.instant().atZone(ZONE_ID);
-        LocalDate today = zdt.toLocalDate();
-        LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        LocalDate sunday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+        return getWeekInterviews(labId, null);
+    }
+
+    public WeekInterviewsResponse getWeekInterviews(UUID labId, LocalDate requestedWeekStart) throws SQLException {
+        LocalDate baseDate = requestedWeekStart != null
+                ? requestedWeekStart
+                : clock.instant().atZone(ZONE_ID).toLocalDate();
+        LocalDate monday = baseDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate sunday = monday.plusDays(6);
         Instant weekStart = monday.atStartOfDay(ZONE_ID).toInstant();
         Instant weekEnd = sunday.plusDays(1).atStartOfDay(ZONE_ID).toInstant();
 

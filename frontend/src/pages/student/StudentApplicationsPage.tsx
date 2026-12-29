@@ -17,7 +17,26 @@ interface ApplicationItem {
   coverLetter?: string | null;
   sentAt?: string | null;
   createdAt?: string | null;
+  interviewScheduledTime?: string | null;
+  interviewStatus?: string | null;
+  interviewLink?: string | null;
 }
+
+const formatInterviewDateTime = (iso?: string | null): string | null => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Casablanca',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
+};
 
 const STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Brouillon',
@@ -215,6 +234,25 @@ export const StudentApplicationsPage: React.FC = () => {
                     <p className="text-[11px] text-[#66554D]">
                       Date de candidature : {applicationDate}
                     </p>
+                  )}
+
+                  {app.interviewScheduledTime && (
+                    <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-[#5B1421] text-white text-xs">
+                      <span className="font-semibold">
+                        Entretien ({app.interviewStatus === 'CONFIRMED' ? 'Confirmé' : 'Proposé'}) :
+                      </span>
+                      <span>{formatInterviewDateTime(app.interviewScheduledTime)}</span>
+                      {app.interviewLink && /^https?:\/\//i.test(app.interviewLink) && (
+                        <a
+                          href={app.interviewLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline font-semibold text-[#E8D5B9] hover:text-white"
+                        >
+                          Lien Meet
+                        </a>
+                      )}
+                    </div>
                   )}
 
                   {app.nextStepCalc && (

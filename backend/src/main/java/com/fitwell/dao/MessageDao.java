@@ -434,7 +434,11 @@ public final class MessageDao {
         }
     }
 
-    public record ThreadMessageRow(UUID id, UUID senderId, String senderRole, String content) {}
+    public record ThreadMessageRow(UUID id, UUID senderId, String senderRole, String content, java.time.Instant createdAt) {
+        public ThreadMessageRow(UUID id, UUID senderId, String senderRole, String content) {
+            this(id, senderId, senderRole, content, null);
+        }
+    }
 
     public record ThreadAssistantContext(
             UUID threadId,
@@ -509,7 +513,7 @@ public final class MessageDao {
 
             java.util.List<ThreadMessageRow> msgs = new java.util.ArrayList<>();
             String msgSql = """
-                    SELECT id, sender_id, sender_role, content FROM (
+                    SELECT id, sender_id, sender_role, content, created_at FROM (
                         SELECT m.id, m.sender_id, u.role AS sender_role, m.content, m.created_at
                         FROM messages m
                         LEFT JOIN users u ON u.id = m.sender_id
@@ -524,11 +528,13 @@ public final class MessageDao {
                 ps.setInt(2, Math.max(1, maxMessages));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
+                        java.sql.Timestamp ts = rs.getTimestamp("created_at");
                         msgs.add(new ThreadMessageRow(
                                 (UUID) rs.getObject("id"),
                                 (UUID) rs.getObject("sender_id"),
                                 rs.getString("sender_role"),
-                                rs.getString("content")
+                                rs.getString("content"),
+                                ts != null ? ts.toInstant() : null
                         ));
                     }
                 }

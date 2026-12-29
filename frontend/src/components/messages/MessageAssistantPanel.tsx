@@ -1,12 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles, RefreshCw, AlertCircle, ShieldOff } from 'lucide-react';
 
+export interface DetectedInterview {
+  detected: boolean;
+  date: string;
+  time: string;
+  summary: string;
+}
+
 interface AssistantData {
   cached: boolean;
   aiDisabled: boolean;
   summary: string;
   suggestedReplies: string[];
   notice?: string | null;
+  detectedInterview?: DetectedInterview | null;
 }
 
 interface MessageAssistantPanelProps {
@@ -14,6 +22,7 @@ interface MessageAssistantPanelProps {
   threadId: string | null;
   lastMessageId: string | null;
   onSelectSuggestion: (text: string) => void;
+  onDetectedInterview?: (detected: DetectedInterview | null) => void;
 }
 
 function isValidAssistantData(value: unknown): value is AssistantData {
@@ -32,12 +41,15 @@ export const MessageAssistantPanel: React.FC<MessageAssistantPanelProps> = ({
   threadId,
   lastMessageId,
   onSelectSuggestion,
+  onDetectedInterview,
 }) => {
   const [data, setData] = useState<AssistantData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const reqIdRef = useRef(0);
+  const onDetectedRef = useRef(onDetectedInterview);
+  onDetectedRef.current = onDetectedInterview;
 
   const fetchAssistant = useCallback(
     async (targetThreadId: string, refresh: boolean) => {
@@ -89,9 +101,23 @@ export const MessageAssistantPanel: React.FC<MessageAssistantPanelProps> = ({
 
         setError(null);
         setData(payload);
+        if (onDetectedRef.current) {
+          const det = payload.detectedInterview;
+          if (det && typeof det === 'object' && det.detected === true) {
+            onDetectedRef.current({
+              detected: true,
+              date: typeof det.date === 'string' ? det.date : '',
+              time: typeof det.time === 'string' ? det.time : '',
+              summary: typeof det.summary === 'string' ? det.summary : '',
+            });
+          } else {
+            onDetectedRef.current(null);
+          }
+        }
       } catch (err: unknown) {
         if (controller.signal.aborted || reqId !== reqIdRef.current) return;
         setData(null);
+        if (onDetectedRef.current) onDetectedRef.current(null);
         setError(
           err instanceof Error
             ? err.message
@@ -117,6 +143,7 @@ export const MessageAssistantPanel: React.FC<MessageAssistantPanelProps> = ({
       setData(null);
       setError(null);
       setLoading(false);
+      if (onDetectedRef.current) onDetectedRef.current(null);
       return;
     }
 

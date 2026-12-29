@@ -10,26 +10,47 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 public final class MessageAssistantService {
 
     private static final Logger log = LoggerFactory.getLogger(MessageAssistantService.class);
     private static final int MAX_MESSAGES = 10;
     private static final int MAX_CACHE_ENTRIES = 500;
+    private static final ZoneId ZONE_CASABLANCA = ZoneId.of("Africa/Casablanca");
+    private static final DateTimeFormatter MSG_TS_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ENGLISH).withZone(ZONE_CASABLANCA);
+    private static final Pattern ISO_DATE_PATTERN = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+    private static final Pattern TIME_24H_PATTERN = Pattern.compile("^([01]\\d|2[0-3]):[0-5]\\d$");
 
     private final MessageDao messageDao;
     private final GeminiClient geminiClient;
     private final Map<String, AssistantResult> cache = new ConcurrentHashMap<>();
+
+    public record DetectedInterview(
+            boolean detected,
+            String date,
+            String time,
+            String summary
+    ) {}
 
     public record AssistantResult(
             boolean cached,
             boolean aiDisabled,
             String summary,
             List<String> suggestedReplies,
-            String notice
-    ) {}
+            String notice,
+            DetectedInterview detectedInterview
+    ) {
+        public AssistantResult(boolean cached, boolean aiDisabled, String summary, List<String> suggestedReplies, String notice) {
+            this(cached, aiDisabled, summary, suggestedReplies, notice, null);
+        }
+    }
 
     public MessageAssistantService(MessageDao messageDao, GeminiClient geminiClient) {
         this.messageDao = Objects.requireNonNull(messageDao, "messageDao");
@@ -84,7 +105,7 @@ public final class MessageAssistantService {
         if (!refresh) {
             AssistantResult cached = cache.get(cacheKey);
             if (cached != null) {
-                return new AssistantResult(true, false, cached.summary(), cached.suggestedReplies(), null);
+                return new AssistantResult(true, false, cached.summary(), cached.suggestedReplies(), null, cached.detectedInterview());
             }
         }
 
@@ -123,6 +144,11 @@ public final class MessageAssistantService {
                 Return strictly JSON matching the schema:
                 - summary: a short, factual 1-2 sentence summary of the conversation so far.
                 - suggestedReplies: an array of EXACTLY 3 short, distinct reply suggestions adapted to the role and latest received message.
+                - interviewDetected: object indicating whether the messages contain an agreed or specifically scheduled interview appointment:
+                  * detected: true ONLY if an interview meeting/appointment is proposed or agreed upon in the messages, otherwise false.
+                  * date: resolved absolute date in YYYY-MM-DD computed strictly relative to the timestamp of the message mentioning it (timezone Africa/Casablanca). If the date is ambiguous, relative without anchor, or missing, return "" (NEVER guess).
+                  * time: 24-hour time in HH:mm (Africa/Casablanca). If ambiguous or missing, return "" (NEVER guess).
+                  * summary: short factual note about the detected interview (or "" if detected is false).
                 """;
     }
 
@@ -137,6 +163,7 @@ public final class MessageAssistantService {
 
         StringBuilder sb = new StringBuilder();
         sb.append("<conversation_data>\n");
+        sb.append("Timezone: Africa/Casablanca\n");
         sb.append("OfferTitle: ").append(safeOfferTitle).append('\n');
         sb.append("Messages (oldest to newest, max ").append(MAX_MESSAGES).append("):\n");
 
@@ -145,10 +172,13 @@ public final class MessageAssistantService {
             String safeContent = escapeDelimiters(
                     GeminiClient.sanitizeNamesAndPii(msg.content(), namesToStrip)
             );
-            sb.append(speaker).append(": ").append(safeContent).append('\n');
+            String tsPrefix = msg.createdAt() != null
+                    ? "[" + MSG_TS_FMT.format(msg.createdAt()) + " Africa/Casablanca] "
+                    : "";
+            sb.append(tsPrefix).append(speaker).append(": ").append(safeContent).append('\n');
         }
         sb.append("</conversation_data>");
-        return "Summarize the following conversation and generate 3 role-appropriate reply suggestions strictly from data:\n" + sb;
+        return "Summarize the following conversation, generate 3 role-appropriate reply suggestions, and detect any agreed interview slot strictly from data:\n" + sb;
     }
 
     private static String escapeDelimiters(String text) {
@@ -158,16 +188,27 @@ public final class MessageAssistantService {
     }
 
     private static Map<String, Object> buildResponseSchema() {
+        Map<String, Object> interviewProps = new LinkedHashMap<>();
+        interviewProps.put("detected", Map.of("type", "BOOLEAN"));
+        interviewProps.put("date", Map.of("type", "STRING"));
+        interviewProps.put("time", Map.of("type", "STRING"));
+        interviewProps.put("summary", Map.of("type", "STRING"));
+
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("summary", Map.of("type", "STRING"));
         props.put("suggestedReplies", Map.of(
                 "type", "ARRAY",
                 "items", Map.of("type", "STRING")
         ));
+        props.put("interviewDetected", Map.of(
+                "type", "OBJECT",
+                "properties", interviewProps,
+                "required", List.of("detected", "date", "time", "summary")
+        ));
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "OBJECT");
         schema.put("properties", props);
-        schema.put("required", List.of("summary", "suggestedReplies"));
+        schema.put("required", List.of("summary", "suggestedReplies", "interviewDetected"));
         return schema;
     }
 
@@ -208,7 +249,36 @@ public final class MessageAssistantService {
             throw invalidFormat("expected 3 suggestedReplies, got " + replies.size());
         }
 
-        return new AssistantResult(false, false, summary, Collections.unmodifiableList(replies), null);
+        DetectedInterview detectedInterview = parseDetectedInterview(node.get("interviewDetected"));
+
+        return new AssistantResult(false, false, summary, Collections.unmodifiableList(replies), null, detectedInterview);
+    }
+
+    DetectedInterview parseDetectedInterview(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return new DetectedInterview(false, "", "", "");
+        }
+        boolean detected = node.path("detected").asBoolean(false);
+        if (!detected) {
+            return new DetectedInterview(false, "", "", "");
+        }
+        String rawDate = node.path("date").asText("").trim();
+        String safeDate = "";
+        if (ISO_DATE_PATTERN.matcher(rawDate).matches()) {
+            try {
+                LocalDate.parse(rawDate);
+                safeDate = rawDate;
+            } catch (Exception ignored) {
+                safeDate = "";
+            }
+        }
+        String rawTime = node.path("time").asText("").trim();
+        String safeTime = TIME_24H_PATTERN.matcher(rawTime).matches() ? rawTime : "";
+        String note = node.path("summary").asText("").trim();
+        if (note.length() > 240) {
+            note = note.substring(0, 240);
+        }
+        return new DetectedInterview(true, safeDate, safeTime, note);
     }
 
     private static GeminiException invalidFormat(String detail) {
