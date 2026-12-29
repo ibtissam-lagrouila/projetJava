@@ -1,0 +1,127 @@
+package com.fitwell.api.messages;
+
+import com.fitwell.core.http.HttpResponse;
+import com.fitwell.core.http.RequestContext;
+import com.fitwell.core.middleware.AuthMiddleware;
+import com.fitwell.core.security.AuthContext;
+import com.fitwell.service.MessageService;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class MessageHandler {
+
+    private final MessageService messageService;
+
+    public MessageHandler(MessageService messageService) {
+        this.messageService = messageService;
+    }
+
+    public HttpResponse getConversations(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+
+        return HttpResponse.ok(Map.of(
+                "conversations",
+                messageService.getConversations(auth.getUserId())));
+    }
+
+    public HttpResponse getMessages(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+
+        UUID threadId;
+        try {
+            threadId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (Exception e) {
+            return HttpResponse.badRequest("Invalid conversation ID");
+        }
+        try {
+            List<Map<String, Object>> messages = messageService.getMessages(threadId, auth.getUserId());
+
+            return HttpResponse.ok(Map.of("messages", messages));
+
+        } catch (IllegalArgumentException e) {
+            e.printStackTrace();
+            return HttpResponse.notFound(e.getMessage());
+        }
+    }
+
+    public HttpResponse sendMessage(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+
+        UUID threadId;
+        try {
+            threadId = UUID.fromString(ctx.getPathParam("id"));
+        } catch (Exception e) {
+            return HttpResponse.badRequest("Invalid conversation ID");
+        }
+
+        record SendMessageRequest(String content) {
+        }
+
+        SendMessageRequest req = ctx.parseJsonBody(SendMessageRequest.class);
+
+        if (req == null || req.content() == null || req.content().isBlank()) {
+            return HttpResponse.badRequest("Message content is required");
+        }
+
+        try {
+            UUID messageId = messageService.sendMessage(
+                    threadId,
+                    auth.getUserId(),
+                    req.content());
+
+            return HttpResponse.created(Map.of(
+                    "message", "Message sent successfully",
+                    "messageId", messageId));
+
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.notFound("Conversation not found");
+        }
+
+    }
+
+    public HttpResponse deleteMessage(RequestContext ctx) throws Exception {
+        AuthContext auth = ctx.getAttribute(AuthMiddleware.AUTH_ATTRIBUTE);
+
+        if (auth == null || auth.user() == null) {
+            return HttpResponse.unauthorized("Authentication required");
+        }
+
+        UUID threadId;
+        UUID messageId;
+
+        try {
+            threadId = UUID.fromString(ctx.getPathParam("id"));
+            messageId = UUID.fromString(ctx.getPathParam("messageId"));
+        } catch (Exception e) {
+            return HttpResponse.badRequest("Invalid ID");
+        }
+
+        try {
+            messageService.deleteMessage(
+                    threadId,
+                    messageId,
+                    auth.getUserId());
+
+            return HttpResponse.ok(Map.of(
+                    "message", "Message deleted successfully"));
+
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.notFound(e.getMessage());
+        }
+    }
+
+}

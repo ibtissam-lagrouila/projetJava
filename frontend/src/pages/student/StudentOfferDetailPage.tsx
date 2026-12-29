@@ -2,6 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { PageShell } from '../../components/common/PageShell';
 import { OfferCard } from './StudentExplorePage';
+interface StudentProfile {
+  fullName?: string;
+  university?: string;
+  level?: string;
+  languages?: string[];
+  interests?: string[];
+  availabilityStart?: string | null;
+  availabilityDurationMonths?: number;
+  skills?: string[];
+  projects?: {
+    title: string;
+    description?: string;
+    skills?: string[];
+    resultSummary?: string;
+  }[];
+}
 
 export const StudentOfferDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +36,11 @@ export const StudentOfferDetailPage: React.FC = () => {
   const [coverLetter, setCoverLetter] = useState(
     'I am writing to express my strong interest in this research internship position. My academic background and verified skills closely match your laboratory needs.'
   );
+  const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
+  const [generatingLetter, setGeneratingLetter] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const [assistantInsertedText, setAssistantInsertedText] = useState('');
   const [explicitConfirmed, setExplicitConfirmed] = useState(false);
   const [submittingInternal, setSubmittingInternal] = useState(false);
   const [internalSuccess, setInternalSuccess] = useState(false);
@@ -71,6 +92,109 @@ export const StudentOfferDetailPage: React.FC = () => {
       setVerifyingLink(false);
     }
   };
+  const handleGenerateCoverLetter = async () => {
+  if (!offer) return;
+
+  setGeneratingLetter(true);
+  setGenerationError(null);
+
+  try {
+    let loadedProfile = studentProfile;
+
+    if (!loadedProfile) {
+      const res = await fetch('/api/student/profile', {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
+        },
+        credentials: 'include',
+      });
+
+      if (!res.ok) {
+        throw new Error('Unable to load your student profile.');
+      }
+
+      loadedProfile = (await res.json()) as StudentProfile;
+      setStudentProfile(loadedProfile);
+    }
+
+    const profile = loadedProfile;
+
+    const skills = profile.skills?.length
+      ? profile.skills.join(', ')
+      : '';
+
+    const interests = profile.interests?.length
+      ? profile.interests.join(', ')
+      : '';
+
+    const projects = profile.projects?.length
+      ? profile.projects.map((project) => project.title).filter(Boolean).join(', ')
+      : '';
+
+    const offerSkills = offer.skills?.length
+      ? offer.skills.map((skill) => skill.name).join(', ')
+      : '';
+
+    const paragraphs = [
+      `Dear ${offer.labName} Recruitment Team,`,
+      `I am writing to express my interest in the ${offer.title} internship in ${offer.domain}.`,
+      profile.fullName
+        ? `My name is ${profile.fullName}, and I am currently studying at ${profile.university || 'my university'}${profile.level ? ` (${profile.level})` : ''}.`
+        : profile.university
+          ? `I am currently studying at ${profile.university}${profile.level ? ` (${profile.level})` : ''}.`
+          : '',
+      skills ? `My listed skills include ${skills}.` : '',
+      interests ? `My academic interests include ${interests}.` : '',
+      projects ? `My academic projects include ${projects}.` : '',
+      offerSkills
+        ? `I am particularly interested in this opportunity because it relates to ${offerSkills}.`
+        : `I am particularly interested in this opportunity because of its focus on ${offer.domain}.`,
+      `The internship duration is ${offer.durationMonths} months, and its location is ${offer.location}.`,
+      'Thank you for considering my application. I would welcome the opportunity to discuss my motivation and suitability for this internship.',
+      'Sincerely,',
+      profile.fullName || '',
+    ];
+
+    setCoverLetter(paragraphs.filter(Boolean).join('\n\n'));
+  } catch (err) {
+    setGenerationError(
+      err instanceof Error ? err.message : 'Unable to generate the draft.'
+    );
+  } finally {
+    setGeneratingLetter(false);
+  }
+};
+const offerKeywords = offer?.skills?.map((s) => s.name) ?? [];
+
+const suggestions = [
+  `My academic background in ${offer?.domain || 'this field'} has prepared me to contribute to this research project. I am particularly interested in applying my knowledge to ${offer?.title || 'this opportunity'}.`,
+  `I am motivated to join your laboratory because this internship aligns with my academic interests in ${offer?.domain || 'research'}. I would welcome the opportunity to contribute to your team's work and develop my practical skills.`,
+  `Through my academic projects and technical experience, I have developed skills that I would be glad to apply during this internship. I am eager to learn from your research team and contribute with dedication.`,
+];
+
+const currentSuggestion = suggestions[suggestionIndex % suggestions.length];
+
+const coveredKeywords = offerKeywords.filter((keyword) =>
+  coverLetter.toLowerCase().includes(keyword.toLowerCase())
+);
+
+const missingKeywords = offerKeywords.filter(
+  (keyword) => !coveredKeywords.includes(keyword)
+);
+
+const insertSuggestion = () => {
+  setCoverLetter((previous) => {
+    const base = assistantInsertedText
+      ? previous.replace(assistantInsertedText, '').trim()
+      : previous.trim();
+
+    return base
+      ? `${base}\n\n${currentSuggestion}`
+      : currentSuggestion;
+  });
+
+  setAssistantInsertedText(currentSuggestion);
+};
 
   const handleConfirmFitwellApply = async () => {
     if (!offer || !explicitConfirmed) return;
@@ -584,12 +708,86 @@ export const StudentOfferDetailPage: React.FC = () => {
                   <p className="text-[#66554D]">
                     Customize your statement of motivation for this research topic:
                   </p>
+                  <button
+  type="button"
+  onClick={handleGenerateCoverLetter}
+  disabled={generatingLetter}
+  className="px-4 py-2 rounded-xl bg-[#EFE7D8] text-[#5B1421] font-semibold text-xs disabled:opacity-50"
+>
+  {generatingLetter ? 'Generating...' : 'Generate draft'}
+</button>
+
+{generationError && (
+  <p className="text-red-600">{generationError}</p>
+)}
+
+<p className="text-[#66554D]">
+  This is a template-based draft. Review and edit it before continuing.
+</p>
                   <textarea
                     rows={4}
                     value={coverLetter}
                     onChange={(e) => setCoverLetter(e.target.value)}
                     className="w-full p-3 rounded-xl bg-[#F5EFEB] border border-[#C5AE90] text-xs text-[#241814] focus:outline-none focus:ring-1 focus:ring-[#5B1421]"
                   />
+<div className="rounded-xl border border-[#C5AE90] bg-[#EFE7D8] p-4 space-y-3">
+  <div className="flex justify-between items-center">
+    <h5 className="font-bold text-[#5B1421]">Fitwell Assistant</h5>
+    <span className="text-[10px] text-[#66554D]">Writing suggestions</span>
+  </div>
+
+  <p className="text-[#241814] leading-relaxed">
+    {currentSuggestion}
+  </p>
+
+  <div className="flex flex-wrap gap-2">
+    <button
+      type="button"
+      onClick={insertSuggestion}
+      className="px-3 py-2 rounded-lg bg-[#5B1421] text-white font-semibold"
+    >
+      + Insert suggestion
+    </button>
+
+    <button
+      type="button"
+      onClick={() => setSuggestionIndex((i) => (i + 1) % suggestions.length)}
+      className="px-3 py-2 rounded-lg bg-white text-[#5B1421] font-semibold border border-[#C5AE90]"
+    >
+      Try another
+    </button>
+  </div>
+
+  <div>
+    <p className="font-semibold text-[#2D6A4F] mb-1">
+      Covered keywords ({coveredKeywords.length})
+    </p>
+    <div className="flex flex-wrap gap-1">
+      {coveredKeywords.map((keyword) => (
+        <span key={keyword} className="px-2 py-1 rounded-full bg-[#DCEBDD] text-[#2D6A4F]">
+          ✓ {keyword}
+        </span>
+      ))}
+    </div>
+  </div>
+
+  <div>
+    <p className="font-semibold text-[#9A5B24] mb-1">
+      Missing keywords ({missingKeywords.length})
+    </p>
+    <div className="flex flex-wrap gap-1">
+      {missingKeywords.map((keyword) => (
+        <span key={keyword} className="px-2 py-1 rounded-full bg-white text-[#9A5B24] border border-[#E2CEB0]">
+          {keyword}
+        </span>
+      ))}
+    </div>
+  </div>
+
+  <p className="text-[10px] text-[#66554D]">
+    Suggestions are template-based. Review and personalize before submitting.
+  </p>
+</div>
                   <div className="flex justify-between pt-2">
                     <button
                       type="button"
