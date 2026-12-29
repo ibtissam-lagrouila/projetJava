@@ -39,6 +39,8 @@ export const StudentOfferDetailPage: React.FC = () => {
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
   const [generatingLetter, setGeneratingLetter] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const [assistantInsertedText, setAssistantInsertedText] = useState('');
   const [explicitConfirmed, setExplicitConfirmed] = useState(false);
   const [submittingInternal, setSubmittingInternal] = useState(false);
   const [internalSuccess, setInternalSuccess] = useState(false);
@@ -161,6 +163,37 @@ export const StudentOfferDetailPage: React.FC = () => {
   } finally {
     setGeneratingLetter(false);
   }
+};
+const offerKeywords = offer?.skills?.map((s) => s.name) ?? [];
+
+const suggestions = [
+  `My academic background in ${offer?.domain || 'this field'} has prepared me to contribute to this research project. I am particularly interested in applying my knowledge to ${offer?.title || 'this opportunity'}.`,
+  `I am motivated to join your laboratory because this internship aligns with my academic interests in ${offer?.domain || 'research'}. I would welcome the opportunity to contribute to your team's work and develop my practical skills.`,
+  `Through my academic projects and technical experience, I have developed skills that I would be glad to apply during this internship. I am eager to learn from your research team and contribute with dedication.`,
+];
+
+const currentSuggestion = suggestions[suggestionIndex % suggestions.length];
+
+const coveredKeywords = offerKeywords.filter((keyword) =>
+  coverLetter.toLowerCase().includes(keyword.toLowerCase())
+);
+
+const missingKeywords = offerKeywords.filter(
+  (keyword) => !coveredKeywords.includes(keyword)
+);
+
+const insertSuggestion = () => {
+  setCoverLetter((previous) => {
+    const base = assistantInsertedText
+      ? previous.replace(assistantInsertedText, '').trim()
+      : previous.trim();
+
+    return base
+      ? `${base}\n\n${currentSuggestion}`
+      : currentSuggestion;
+  });
+
+  setAssistantInsertedText(currentSuggestion);
 };
 
   const handleConfirmFitwellApply = async () => {
@@ -697,6 +730,64 @@ export const StudentOfferDetailPage: React.FC = () => {
                     onChange={(e) => setCoverLetter(e.target.value)}
                     className="w-full p-3 rounded-xl bg-[#F5EFEB] border border-[#C5AE90] text-xs text-[#241814] focus:outline-none focus:ring-1 focus:ring-[#5B1421]"
                   />
+<div className="rounded-xl border border-[#C5AE90] bg-[#EFE7D8] p-4 space-y-3">
+  <div className="flex justify-between items-center">
+    <h5 className="font-bold text-[#5B1421]">Fitwell Assistant</h5>
+    <span className="text-[10px] text-[#66554D]">Writing suggestions</span>
+  </div>
+
+  <p className="text-[#241814] leading-relaxed">
+    {currentSuggestion}
+  </p>
+
+  <div className="flex flex-wrap gap-2">
+    <button
+      type="button"
+      onClick={insertSuggestion}
+      className="px-3 py-2 rounded-lg bg-[#5B1421] text-white font-semibold"
+    >
+      + Insert suggestion
+    </button>
+
+    <button
+      type="button"
+      onClick={() => setSuggestionIndex((i) => (i + 1) % suggestions.length)}
+      className="px-3 py-2 rounded-lg bg-white text-[#5B1421] font-semibold border border-[#C5AE90]"
+    >
+      Try another
+    </button>
+  </div>
+
+  <div>
+    <p className="font-semibold text-[#2D6A4F] mb-1">
+      Covered keywords ({coveredKeywords.length})
+    </p>
+    <div className="flex flex-wrap gap-1">
+      {coveredKeywords.map((keyword) => (
+        <span key={keyword} className="px-2 py-1 rounded-full bg-[#DCEBDD] text-[#2D6A4F]">
+          ✓ {keyword}
+        </span>
+      ))}
+    </div>
+  </div>
+
+  <div>
+    <p className="font-semibold text-[#9A5B24] mb-1">
+      Missing keywords ({missingKeywords.length})
+    </p>
+    <div className="flex flex-wrap gap-1">
+      {missingKeywords.map((keyword) => (
+        <span key={keyword} className="px-2 py-1 rounded-full bg-white text-[#9A5B24] border border-[#E2CEB0]">
+          {keyword}
+        </span>
+      ))}
+    </div>
+  </div>
+
+  <p className="text-[10px] text-[#66554D]">
+    Suggestions are template-based. Review and personalize before submitting.
+  </p>
+</div>
                   <div className="flex justify-between pt-2">
                     <button
                       type="button"
