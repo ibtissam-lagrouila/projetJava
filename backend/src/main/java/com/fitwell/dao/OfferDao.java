@@ -466,6 +466,7 @@ public final class OfferDao {
             String nextStepCalc,
             String sourceName,
             String sourceUrl,
+            String coverLetter,
             java.time.Instant createdAt,
             java.time.Instant sentAt) {
     }
@@ -577,7 +578,7 @@ public final class OfferDao {
                     SELECT a.id, a.offer_id, a.status, a.next_step_calc, a.created_at, a.sent_at,
                            o.title AS offer_title, o.location, o.duration_months,
                            COALESCE(l.name, 'Recruteur') AS lab_name,
-                           s.name AS source_name, o.source_url
+                           s.name AS source_name, o.source_url,a.cover_letter
                     FROM applications a
                     JOIN offers o ON a.offer_id = o.id
                     LEFT JOIN labs l ON o.lab_id = l.id
@@ -602,6 +603,7 @@ public final class OfferDao {
                             rs.getString("next_step_calc"),
                             rs.getString("source_name"),
                             rs.getString("source_url"),
+                            rs.getString("cover_letter"),
                             rs.getTimestamp("created_at") != null ? rs.getTimestamp("created_at").toInstant() : null,
                             rs.getTimestamp("sent_at") != null ? rs.getTimestamp("sent_at").toInstant() : null));
                 }

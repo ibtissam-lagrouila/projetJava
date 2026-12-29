@@ -237,7 +237,7 @@ public class ExploreOffersComplianceTest {
         OfferDao.StudentApplicationItem manualItem = new OfferDao.StudentApplicationItem(
                 UUID.randomUUID(), externalOfferId, "External Title", "External Lab",
                 "Casablanca", 4, "SENT", "Self-reported external application (tracked manually)",
-                "External Site", "https://company.ma/careers/1", Instant.now(), Instant.now()
+                "External Site", "https://company.ma/careers/1", null, Instant.now(), Instant.now()
         );
 
         when(offerDao.submitApplication(studentProfileId, externalOfferId, "Applied directly", true, true))
@@ -287,7 +287,7 @@ public class ExploreOffersComplianceTest {
         OfferDao.StudentApplicationItem appItem = new OfferDao.StudentApplicationItem(
                 UUID.randomUUID(), offerId, "Internal Offer", "Lab", "Rabat", 4,
                 "SENT", "Application submitted via Fitwell to lab recruiter",
-                "Fitwell Lab", null, Instant.now(), Instant.now()
+                "Fitwell Lab", null, null, Instant.now(), Instant.now()
         );
         when(offerDao.submitApplication(
              eq(studentProfileId),
