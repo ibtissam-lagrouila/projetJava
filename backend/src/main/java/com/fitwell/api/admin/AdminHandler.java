@@ -5,6 +5,7 @@ import com.fitwell.core.http.RequestContext;
 import com.fitwell.core.middleware.AuthMiddleware;
 import com.fitwell.core.security.AuthContext;
 import com.fitwell.dao.AdminDao;
+import com.fitwell.service.GeminiModerationService;
 
 import java.util.Map;
 import java.util.UUID;
@@ -12,9 +13,15 @@ import java.util.UUID;
 public final class AdminHandler {
 
     private final AdminDao adminDao;
+    private final GeminiModerationService moderationService;
 
     public AdminHandler(AdminDao adminDao) {
+        this(adminDao, null);
+    }
+
+    public AdminHandler(AdminDao adminDao, GeminiModerationService moderationService) {
         this.adminDao = adminDao;
+        this.moderationService = moderationService;
     }
 
     public record ReasonReq(String reason) {}
@@ -101,6 +108,24 @@ public final class AdminHandler {
         boolean ok = adminDao.restoreOffer(id, actorId(ctx));
         if (!ok) return HttpResponse.notFound("Offer not found");
         return HttpResponse.ok(Map.of("isHidden", false, "offerId", id.toString()));
+    }
+
+    public HttpResponse analyzeOffer(RequestContext ctx) throws Exception {
+        UUID id = parseUuid(ctx.getPathParam("id"));
+        if (id == null) return HttpResponse.badRequest("Invalid offer ID format");
+        if (moderationService == null) {
+            return HttpResponse.error(
+                    com.fitwell.core.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "AI moderation assistant is not configured on the server.");
+        }
+        var opt = adminDao.getOfferDetail(id);
+        if (opt.isEmpty()) return HttpResponse.notFound("Offer not found");
+        try {
+            var result = moderationService.analyzeOffer(opt.get());
+            return HttpResponse.ok(result);
+        } catch (GeminiModerationService.ModerationException e) {
+            return HttpResponse.error(e.getStatus(), e.getMessage());
+        }
     }
 
     private static String readReasonOptional(RequestContext ctx) {

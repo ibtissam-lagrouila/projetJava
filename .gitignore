@@ -127,3 +127,9 @@ $RECYCLE.BIN/
 logs/
 **/logs/
 *.log
+
+# ==========================================
+# 9. Local generated files & overrides
+# ==========================================
+sources.txt
+docker-compose.override.yml

@@ -101,7 +101,8 @@ public final class Main {
                     messageDao,
                     labMemberDao);
             AdminDao adminDao = new AdminDao(pool);
-            AdminHandler adminHandler = new AdminHandler(adminDao);
+            GeminiModerationService geminiModerationService = new GeminiModerationService();
+            AdminHandler adminHandler = new AdminHandler(adminDao, geminiModerationService);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
             com.fitwell.dao.InterviewDao interviewDao = new com.fitwell.dao.InterviewDao(pool);
             com.fitwell.api.lab.LabHandler labHandler = new com.fitwell.api.lab.LabHandler(
@@ -216,6 +217,7 @@ public final class Main {
 
             router.get("/api/admin/offers", adminHandler::getOffers, adminGuard);
             router.get("/api/admin/offers/{id}", adminHandler::getOfferDetail, adminGuard);
+            router.post("/api/admin/offers/{id}/analyze", adminHandler::analyzeOffer, adminGuard);
             router.post("/api/admin/offers/{id}/hide", adminHandler::hideOffer, adminGuard);
             router.post("/api/admin/offers/{id}/restore", adminHandler::restoreOffer, adminGuard);
 

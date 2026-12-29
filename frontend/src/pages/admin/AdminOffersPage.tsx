@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Sparkles, AlertCircle, Search, X } from 'lucide-react';
 
@@ -60,6 +60,29 @@ interface OffersResponse {
   cityOptions: string[];
 }
 
+interface ModerationAnalysis {
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  issues: string[];
+  recommendation: 'KEEP' | 'FIX' | 'HIDE';
+  suggestedReason: string;
+}
+
+interface OfferAnalysisState {
+  analyzing: boolean;
+  result: ModerationAnalysis | null;
+  error: string | null;
+}
+
+function isValidModerationAnalysis(value: unknown): value is ModerationAnalysis {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  const riskOk = v.riskLevel === 'LOW' || v.riskLevel === 'MEDIUM' || v.riskLevel === 'HIGH';
+  const recOk = v.recommendation === 'KEEP' || v.recommendation === 'FIX' || v.recommendation === 'HIDE';
+  const issuesOk = Array.isArray(v.issues) && v.issues.every((item) => typeof item === 'string');
+  const reasonOk = typeof v.suggestedReason === 'string';
+  return riskOk && recOk && issuesOk && reasonOk;
+}
+
 export const AdminOffersPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -76,6 +99,10 @@ export const AdminOffersPage: React.FC = () => {
   const [hideTarget, setHideTarget] = useState<AdminOfferItem | AdminOfferDetail | null>(null);
   const [hideReason, setHideReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const [analysisByOffer, setAnalysisByOffer] = useState<Record<string, OfferAnalysisState>>({});
+  const analyzeAbortByOfferRef = useRef<Record<string, AbortController>>({});
+  const analyzeReqIdByOfferRef = useRef<Record<string, number>>({});
 
   const authHeaders = () => {
     const token = localStorage.getItem('fitwell_token');
@@ -124,6 +151,81 @@ export const AdminOffersPage: React.FC = () => {
     }
   };
 
+  const closeDetail = () => {
+    setDetail(null);
+  };
+
+  const closeAnalysisPanel = (offerId: string) => {
+    analyzeReqIdByOfferRef.current[offerId] = (analyzeReqIdByOfferRef.current[offerId] || 0) + 1;
+    const prevController = analyzeAbortByOfferRef.current[offerId];
+    if (prevController) {
+      prevController.abort();
+      delete analyzeAbortByOfferRef.current[offerId];
+    }
+    setAnalysisByOffer((prev) => {
+      if (!prev[offerId]) return prev;
+      const next = { ...prev };
+      delete next[offerId];
+      return next;
+    });
+  };
+
+  const handleAnalyze = async (offerId: string) => {
+    const prevController = analyzeAbortByOfferRef.current[offerId];
+    if (prevController) {
+      prevController.abort();
+    }
+    const controller = new AbortController();
+    analyzeAbortByOfferRef.current[offerId] = controller;
+    const requestId = (analyzeReqIdByOfferRef.current[offerId] || 0) + 1;
+    analyzeReqIdByOfferRef.current[offerId] = requestId;
+
+    // Clear previous result and error for this offer only
+    setAnalysisByOffer((prev) => ({
+      ...prev,
+      [offerId]: { analyzing: true, result: null, error: null },
+    }));
+
+    try {
+      const res = await fetch(`/api/admin/offers/${offerId}/analyze`, {
+        method: 'POST',
+        headers: authHeaders(),
+        credentials: 'include',
+        signal: controller.signal,
+      });
+      const payload = await res.json().catch(() => null);
+      if (analyzeReqIdByOfferRef.current[offerId] !== requestId) return;
+      if (!res.ok) {
+        const msg =
+          payload && typeof payload.message === 'string' && payload.message.trim()
+            ? payload.message
+            : 'Unable to analyze this offer right now.';
+        throw new Error(msg);
+      }
+      if (!isValidModerationAnalysis(payload)) {
+        throw new Error('The AI service returned an invalid analysis format.');
+      }
+      setAnalysisByOffer((prev) => ({
+        ...prev,
+        [offerId]: { analyzing: false, result: payload, error: null },
+      }));
+    } catch (err: unknown) {
+      if (controller.signal.aborted || analyzeReqIdByOfferRef.current[offerId] !== requestId) return;
+      setAnalysisByOffer((prev) => ({
+        ...prev,
+        [offerId]: {
+          analyzing: false,
+          result: null,
+          error: err instanceof Error ? err.message : 'Unable to analyze this offer.',
+        },
+      }));
+    } finally {
+      if (analyzeReqIdByOfferRef.current[offerId] === requestId) {
+        delete analyzeAbortByOfferRef.current[offerId];
+      }
+    }
+  };
+
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 4000);
@@ -146,7 +248,7 @@ export const AdminOffersPage: React.FC = () => {
       }
       setHideTarget(null);
       setHideReason('');
-      if (detail?.id === hideTarget.id) setDetail(null);
+      if (detail?.id === hideTarget.id) closeDetail();
       await load();
       notify('Offer hidden from students.');
     } catch (err: unknown) {
@@ -282,82 +384,171 @@ export const AdminOffersPage: React.FC = () => {
             </div>
           ) : (
             <div className="rounded-2xl bg-[#E7D6BC] border border-[#C5AE90] divide-y divide-[#C5AE90]/70 overflow-hidden shadow-xs">
-              {data.offers.map((offer) => (
-                <div
-                  key={offer.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#DFCAAC]/40 transition"
-                >
-                  <button
-                    type="button"
-                    onClick={() => openDetail(offer.id)}
-                    className="text-left min-w-0 flex-1"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-[#241814] hover:text-[#6B1D2F] truncate">
-                        {offer.title}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          offer.isHidden
-                            ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                            : offer.isExpired
-                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                            : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        }`}
+              {data.offers.map((offer) => {
+                const aiState = analysisByOffer[offer.id];
+                const isAnalyzingRow = Boolean(aiState?.analyzing);
+                return (
+                  <div key={offer.id} className="transition">
+                    <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#DFCAAC]/40 transition">
+                      <button
+                        type="button"
+                        onClick={() => openDetail(offer.id)}
+                        className="text-left min-w-0 flex-1"
                       >
-                        {offer.isHidden ? 'HIDDEN' : offer.isExpired ? 'EXPIRED' : offer.status}
-                      </span>
-                      {!offer.isHidden && offer.isIncomplete && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DFCAAC] text-[#791E2D] border border-[#C5AE90]">
-                          Incomplete
-                        </span>
-                      )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-[#241814] hover:text-[#6B1D2F] truncate">
+                            {offer.title}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              offer.isHidden
+                                ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                : offer.isExpired
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            }`}
+                          >
+                            {offer.isHidden ? 'HIDDEN' : offer.isExpired ? 'EXPIRED' : offer.status}
+                          </span>
+                          {!offer.isHidden && offer.isIncomplete && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DFCAAC] text-[#791E2D] border border-[#C5AE90]">
+                              Incomplete
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#66554D] mt-1">
+                          {offer.labName} · {offer.city || '—'} ·{' '}
+                          {offer.closesAt ? `Closes ${offer.closesAt}` : 'No deadline'} ·{' '}
+                          {offer.applicationsCount} application{offer.applicationsCount === 1 ? '' : 's'}
+                        </div>
+                        {offer.isHidden && offer.hiddenReason && (
+                          <div className="text-[11px] text-[#791E2D] mt-0.5">
+                            Hidden reason: {offer.hiddenReason}
+                          </div>
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isAnalyzingRow || submitting}
+                          onClick={() => handleAnalyze(offer.id)}
+                          aria-label={`Analyze ${offer.title}`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EFE7D8] hover:bg-white border border-[#5B1421]/30 text-[#5B1421] text-xs font-semibold transition disabled:opacity-50"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>{isAnalyzingRow ? 'Analyzing...' : 'Analyze'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openDetail(offer.id)}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#EFE7D8] hover:bg-white border border-[#C5AE90] text-xs font-semibold transition"
+                        >
+                          Details
+                        </button>
+                        {offer.isHidden ? (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => handleRestore(offer.id)}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#2D6A4F] hover:bg-[#22513C] text-white text-xs font-bold transition disabled:opacity-50"
+                          >
+                            Restore
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => {
+                              setHideReason(aiState?.result?.suggestedReason || '');
+                              setHideTarget(offer);
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#6B1D2F] hover:bg-[#5B1421] text-white text-xs font-bold transition disabled:opacity-50"
+                          >
+                            Hide
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-xs text-[#66554D] mt-1">
-                      {offer.labName} · {offer.city || '—'} ·{' '}
-                      {offer.closesAt ? `Closes ${offer.closesAt}` : 'No deadline'} ·{' '}
-                      {offer.applicationsCount} application{offer.applicationsCount === 1 ? '' : 's'}
-                    </div>
-                    {offer.isHidden && offer.hiddenReason && (
-                      <div className="text-[11px] text-[#791E2D] mt-0.5">
-                        Hidden reason: {offer.hiddenReason}
+
+                    {/* Inline per-offer AI Moderation Assistant panel */}
+                    {aiState && (
+                      <div
+                        aria-live="polite"
+                        data-testid={`ai-panel-${offer.id}`}
+                        className="mx-4 mb-4 p-4 rounded-xl bg-[#EFE7D8] border border-[#C5AE90] space-y-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#5B1421]">
+                              <Sparkles className="w-3.5 h-3.5" />
+                              AI moderation assistant
+                            </span>
+                            {!aiState.analyzing && !aiState.error && aiState.result && (
+                              <>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    aiState.result.riskLevel === 'HIGH'
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : aiState.result.riskLevel === 'MEDIUM'
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  }`}
+                                >
+                                  Risk: {aiState.result.riskLevel}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6B1D2F] text-white">
+                                  {aiState.result.recommendation}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => closeAnalysisPanel(offer.id)}
+                            aria-label={`Close analysis for ${offer.title}`}
+                            className="p-1 text-[#66554D] hover:text-[#241814] rounded-md"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {aiState.analyzing ? (
+                          <p className="text-[#66554D]">Analyzing offer content with Gemini...</p>
+                        ) : aiState.error ? (
+                          <div className="p-2.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 flex items-start gap-2">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>{aiState.error}</span>
+                          </div>
+                        ) : aiState.result ? (
+                          <>
+                            {aiState.result.issues.length === 0 ? (
+                              <p className="text-[#2D6A4F] font-medium">No issues detected.</p>
+                            ) : (
+                              <ul className="list-disc pl-4 space-y-1 text-[#241814]">
+                                {aiState.result.issues.map((issue, idx) => (
+                                  <li key={idx}>{issue}</li>
+                                ))}
+                              </ul>
+                            )}
+
+                            {aiState.result.suggestedReason && (
+                              <div className="p-2.5 rounded-lg bg-[#FAF6F0] border border-[#C5AE90] text-[#241814]">
+                                <span className="font-semibold">Suggested reason: </span>
+                                <span>{aiState.result.suggestedReason}</span>
+                              </div>
+                            )}
+
+                            <p className="text-[11px] text-[#66554D]">
+                              Advisory only — nothing is modified until you click Hide and confirm the reason.
+                            </p>
+                          </>
+                        ) : null}
                       </div>
                     )}
-                  </button>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openDetail(offer.id)}
-                      className="px-3 py-1.5 rounded-lg bg-[#EFE7D8] hover:bg-white border border-[#C5AE90] text-xs font-semibold transition"
-                    >
-                      Details
-                    </button>
-                    {offer.isHidden ? (
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => handleRestore(offer.id)}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#2D6A4F] hover:bg-[#22513C] text-white text-xs font-bold transition disabled:opacity-50"
-                      >
-                        Restore
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => {
-                          setHideReason('');
-                          setHideTarget(offer);
-                        }}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#6B1D2F] hover:bg-[#5B1421] text-white text-xs font-bold transition disabled:opacity-50"
-                      >
-                        Hide
-                      </button>
-                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -419,7 +610,7 @@ export const AdminOffersPage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setDetail(null)}
+                onClick={closeDetail}
                 className="p-1 text-[#66554D] hover:text-[#241814]"
                 aria-label="Close detail"
               >
@@ -463,7 +654,7 @@ export const AdminOffersPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-3 border-t border-[#C5AE90]">
               <button
                 type="button"
-                onClick={() => setDetail(null)}
+                onClick={closeDetail}
                 className="px-4 py-2 rounded-lg bg-[#DFCAAC] border border-[#C5AE90] text-xs font-semibold"
               >
                 Close
@@ -482,7 +673,7 @@ export const AdminOffersPage: React.FC = () => {
                   type="button"
                   disabled={submitting}
                   onClick={() => {
-                    setHideReason('');
+                    setHideReason(analysisByOffer[detail.id]?.result?.suggestedReason || '');
                     setHideTarget(detail);
                   }}
                   className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white text-xs font-bold"
