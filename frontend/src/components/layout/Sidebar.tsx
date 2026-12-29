@@ -12,8 +12,6 @@ import {
   Users,
   Calendar,
   Activity,
-  Globe,
-  CheckCircle,
   ShieldCheck,
   Cpu,
   LogOut
@@ -37,35 +35,41 @@ export const Sidebar: React.FC = () => {
   const [profilePhoto, setProfilePhoto] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    const refreshBadges = () => {
       api.getBadges().then(setBadges);
-      if (user.role === 'STUDENT') {
-        fetch('/api/student/profile/photo', {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
-          },
-          credentials: 'include',
-        })
-          .then(async (res) => {
-            if (!res.ok) return;
+    };
+    refreshBadges();
+    window.addEventListener('fitwell:badges-updated', refreshBadges);
+    if (user.role === 'STUDENT') {
+      fetch('/api/student/profile/photo', {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
+        },
+        credentials: 'include',
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
 
-            const blob = await res.blob();
-            setProfilePhoto(URL.createObjectURL(blob));
-          })
-          .catch((err) => console.error('Failed to load profile photo:', err));
-      }
-      if (user.role === 'LAB') {
-        api.getLabDashboard().then((data) => {
-          if (data && data.labName) {
-            setLabMeta({
-              labName: data.labName,
-              city: data.city,
-              role: data.role,
-            });
-          }
-        });
-      }
+          const blob = await res.blob();
+          setProfilePhoto(URL.createObjectURL(blob));
+        })
+        .catch((err) => console.error('Failed to load profile photo:', err));
     }
+    if (user.role === 'LAB') {
+      api.getLabDashboard().then((data) => {
+        if (data && data.labName) {
+          setLabMeta({
+            labName: data.labName,
+            city: data.city,
+            role: data.role,
+          });
+        }
+      });
+    }
+    return () => {
+      window.removeEventListener('fitwell:badges-updated', refreshBadges);
+    };
   }, [user]);
 
   if (!user) return null;
@@ -90,8 +94,6 @@ export const Sidebar: React.FC = () => {
 
   const getAdminItems = (): NavItemConfig[] => [
     { label: 'Overview', path: '/admin/overview', icon: Activity },
-    { label: 'Sourcing', path: '/admin/sourcing', icon: Globe },
-    { label: 'Validation', path: '/admin/validation', icon: CheckCircle, badgeKey: 'validation' },
     { label: 'Labs and claims', path: '/admin/labs-claims', icon: ShieldCheck, badgeKey: 'claims' },
     { label: 'AI and rules', path: '/admin/rules', icon: Cpu },
   ];

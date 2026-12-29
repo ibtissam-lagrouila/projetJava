@@ -784,13 +784,21 @@ public final class DevSeedService {
                         "https://enset-research.ma/terms", "false", "DISALLOWED",
                         "Source paused: HTTP 429 Too Many Requests" }
         };
+        String selectSql = "SELECT id FROM sources WHERE name = ? LIMIT 1";
         String sql = """
                     INSERT INTO sources (id, name, url, type, status, accuracy_pct, last_run_at, cgu_url, is_allowed, robots_status, alert_message)
                     VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?)
-                    ON CONFLICT DO NOTHING
                 """;
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            for (String[] s : sources) {
+        for (String[] s : sources) {
+            boolean exists = false;
+            try (PreparedStatement check = conn.prepareStatement(selectSql)) {
+                check.setString(1, s[0]);
+                try (ResultSet rs = check.executeQuery()) {
+                    exists = rs.next();
+                }
+            }
+            if (exists) continue;
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setObject(1, UUID.randomUUID());
                 ps.setString(2, s[0]);
                 ps.setString(3, s[1]);
@@ -814,7 +822,7 @@ public final class DevSeedService {
                 { "flag_free_email", "true" },
                 { "show_source_on_offers", "false" }
         };
-        String sql = "INSERT INTO platform_rules (rule_key, rule_value) VALUES (?, ?) ON CONFLICT (rule_key) DO UPDATE SET rule_value = EXCLUDED.rule_value";
+        String sql = "INSERT INTO platform_rules (rule_key, rule_value) VALUES (?, ?) ON CONFLICT (rule_key) DO NOTHING";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (String[] r : rules) {
                 ps.setString(1, r[0]);

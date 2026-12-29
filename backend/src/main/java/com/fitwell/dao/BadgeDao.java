@@ -104,19 +104,19 @@ public final class BadgeDao {
         Map<String, Integer> badges = new HashMap<>();
         Connection conn = pool.acquire();
         try {
-            // Count pending validations
-            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM validation_items WHERE status = 'PENDING'")) {
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) badges.put("validation", rs.getInt(1));
-                }
-            }
-
-            // Count pending claim requests
+            // Count pending claim requests and pending lab verifications
+            int claimsCount = 0;
             try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM claim_requests WHERE status = 'PENDING'")) {
                 try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) badges.put("claims", rs.getInt(1));
+                    if (rs.next()) claimsCount += rs.getInt(1);
                 }
             }
+            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM labs WHERE status = 'PENDING'")) {
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) claimsCount += rs.getInt(1);
+                }
+            }
+            badges.put("claims", claimsCount);
         } finally {
             pool.release(conn);
         }

@@ -28,8 +28,6 @@ import { LabInterviewsPage } from './pages/lab/LabInterviewsPage';
 
 // Admin Space Pages
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
-import { AdminSourcingPage } from './pages/admin/AdminSourcingPage';
-import { AdminValidationPage } from './pages/admin/AdminValidationPage';
 import { AdminLabsClaimsPage } from './pages/admin/AdminLabsClaimsPage';
 import { AdminRulesPage } from './pages/admin/AdminRulesPage';
 
@@ -136,8 +134,6 @@ export const App: React.FC = () => {
 
             {/* Admin Routes */}
             <Route path="/admin/overview" element={<AdminOverviewPage />} />
-            <Route path="/admin/sourcing" element={<AdminSourcingPage />} />
-            <Route path="/admin/validation" element={<AdminValidationPage />} />
             <Route path="/admin/labs-claims" element={<AdminLabsClaimsPage />} />
             <Route path="/admin/rules" element={<AdminRulesPage />} />
           </Route>

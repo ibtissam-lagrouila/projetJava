@@ -23,7 +23,6 @@ export interface Badges {
   messages?: number;
   candidates?: number;
   interviews?: number;
-  validation?: number;
   claims?: number;
   [key: string]: number | undefined;
 }

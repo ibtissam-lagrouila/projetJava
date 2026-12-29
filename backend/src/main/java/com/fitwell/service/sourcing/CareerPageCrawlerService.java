@@ -209,44 +209,21 @@ public class CareerPageCrawlerService {
             for (ExtractedOffer offer : offers) {
                 if (countSaved >= MAX_PAGES_PER_CRAWL) break;
 
-                // Check duplicate by content_hash
+                // Check duplicate by content_hash and publish directly into offers
                 Optional<UUID> existingOffer = offerDao.findOfferByHash(offer.contentHash());
-
-                if (source.autoPublish() && !"AI_FALLBACK".equals(offer.extractionLevel())) {
-                    // Auto-publish rule: Direct publication into offers
-                    offerDao.insertSourcedOffer(
-                            source.id(),
-                            offer.title(),
-                            offer.employer(),
-                            offer.location(),
-                            offer.durationMonths(),
-                            offer.excerpt(),
-                            offer.canonicalUrl(),
-                            offer.domain(),
-                            offer.compensationType(),
-                            offer.contentHash()
-                    );
-                    countSaved++;
-                } else {
-                    // Route to validation queue
-                    String fieldsJson = mapper.writeValueAsString(Map.of(
-                            "title", offer.title(),
-                            "employer", offer.employer(),
-                            "location", offer.location(),
-                            "durationMonths", offer.durationMonths(),
-                            "canonicalUrl", offer.canonicalUrl(),
-                            "postedDate", offer.postedDate().toString(),
-                            "extractionLevel", offer.extractionLevel(),
-                            "contentHash", offer.contentHash()
-                    ));
-
-                    validationDao.addItem(
-                            source.id(),
-                            offer.excerpt(),
-                            fieldsJson,
-                            offer.confidenceScore(),
-                            existingOffer.orElse(null)
-                    );
+                offerDao.insertSourcedOffer(
+                        source.id(),
+                        offer.title(),
+                        offer.employer(),
+                        offer.location(),
+                        offer.durationMonths(),
+                        offer.excerpt(),
+                        offer.canonicalUrl(),
+                        offer.domain(),
+                        offer.compensationType(),
+                        offer.contentHash()
+                );
+                if (existingOffer.isEmpty()) {
                     countSaved++;
                 }
             }

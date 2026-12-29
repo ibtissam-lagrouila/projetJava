@@ -1,6 +1,6 @@
 package com.fitwell;
 
-import com.fitwell.api.admin.SourceHandler;
+import com.fitwell.api.admin.AdminHandler;
 import com.fitwell.api.auth.AuthHandler;
 import com.fitwell.api.student.StudentHandler;
 import com.fitwell.core.db.ConnectionPool;
@@ -92,8 +92,8 @@ public final class Main {
             StudentHandler studentHandler = new StudentHandler(studentService, uploadDir);
             com.fitwell.api.student.OfferHandler offerHandler = new com.fitwell.api.student.OfferHandler(
                     offerDao, studentProfileDao, matchingService, queryParserService, sourceDao);
-            SourceHandler sourceHandler = new SourceHandler(
-                    sourceDao, validationDao, offerDao, robotsTxtService, crawlerService);
+            AdminDao adminDao = new AdminDao(pool);
+            AdminHandler adminHandler = new AdminHandler(adminDao);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
             com.fitwell.dao.InterviewDao interviewDao = new com.fitwell.dao.InterviewDao(pool);
             com.fitwell.api.lab.LabHandler labHandler = new com.fitwell.api.lab.LabHandler(
@@ -187,29 +187,16 @@ public final class Main {
             router.put("/api/lab/applications/{id}/status", labHandler::updateApplicationStatus, labGuard);
 
             RoleGuardMiddleware adminGuard = new RoleGuardMiddleware(Role.ADMIN);
-            router.get("/api/admin/overview", ctx -> HttpResponse.ok(Map.of("message", "Welcome to Admin Space")),
-                    adminGuard);
+            router.get("/api/admin/overview", adminHandler::getOverview, adminGuard);
 
-            // Phase C: CareerPageSource Connector Admin Endpoints
-            router.get("/api/admin/sources", sourceHandler::getSources, adminGuard);
-            router.post("/api/admin/sources", sourceHandler::createSource, adminGuard);
-            router.put("/api/admin/sources/{id}", sourceHandler::updateSource, adminGuard);
-            router.post("/api/admin/sources/check-robots", sourceHandler::checkRobots, adminGuard);
-            router.post("/api/admin/sources/{id}/check-robots", sourceHandler::checkRobotsForExistingSource,
-                    adminGuard);
-            router.post("/api/admin/sources/test-sample", sourceHandler::testSample, adminGuard);
-            router.put("/api/admin/sources/{id}/allow", sourceHandler::toggleAllow, adminGuard);
-            router.post("/api/admin/sources/{id}/crawl", sourceHandler::crawlSource, adminGuard);
-            router.get("/api/admin/validation-queue", sourceHandler::getValidationQueue, adminGuard);
-            router.post("/api/admin/validation-queue/{id}/approve", sourceHandler::approveValidationItem, adminGuard);
-            router.post("/api/admin/validation-queue/{id}/reject", sourceHandler::rejectValidationItem, adminGuard);
+            router.get("/api/admin/labs-claims", adminHandler::getLabsAndClaims, adminGuard);
+            router.post("/api/admin/claims/{id}/approve", adminHandler::approveClaim, adminGuard);
+            router.post("/api/admin/claims/{id}/reject", adminHandler::rejectClaim, adminGuard);
+            router.post("/api/admin/labs-claims/{id}/approve", adminHandler::approveLab, adminGuard);
+            router.post("/api/admin/labs-claims/{id}/reject", adminHandler::rejectLab, adminGuard);
 
-            router.post("/api/admin/labs-claims/{id}/approve", ctx -> {
-                String labIdStr = ctx.getPathParam("id");
-                UUID labId = UUID.fromString(labIdStr);
-                labDao.approveLab(labId);
-                return HttpResponse.ok(Map.of("status", "APPROVED", "labId", labId.toString()));
-            }, adminGuard);
+            router.get("/api/admin/rules", adminHandler::getRules, adminGuard);
+            router.put("/api/admin/rules", adminHandler::saveRules, adminGuard);
 
             // Nightly scheduled job for allowed sources & offer liveness check (runs in
             // background)
