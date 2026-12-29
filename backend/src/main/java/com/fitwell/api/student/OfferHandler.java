@@ -32,6 +32,8 @@ public final class OfferHandler {
     private final QueryParserService queryParserService;
     private final OfferLinkVerifierService linkVerifier;
     private final SourceDao sourceDao;
+    private final com.fitwell.dao.MessageDao messageDao;
+    private final com.fitwell.dao.LabMemberDao labMemberDao;
 
     public OfferHandler(OfferDao offerDao,
             StudentProfileDao studentProfileDao,
@@ -45,7 +47,8 @@ public final class OfferHandler {
             MatchingService matchingService,
             QueryParserService queryParserService,
             SourceDao sourceDao) {
-        this(offerDao, studentProfileDao, matchingService, queryParserService, new OfferLinkVerifierService(), sourceDao);
+        this(offerDao, studentProfileDao, matchingService, queryParserService, new OfferLinkVerifierService(),
+                sourceDao);
     }
 
     public OfferHandler(OfferDao offerDao,
@@ -68,6 +71,27 @@ public final class OfferHandler {
         this.queryParserService = queryParserService;
         this.linkVerifier = linkVerifier != null ? linkVerifier : new OfferLinkVerifierService();
         this.sourceDao = sourceDao;
+        this.messageDao = null;
+        this.labMemberDao = null;
+    }
+
+    public OfferHandler(OfferDao offerDao,
+            StudentProfileDao studentProfileDao,
+            MatchingService matchingService,
+            QueryParserService queryParserService,
+            OfferLinkVerifierService linkVerifier,
+            SourceDao sourceDao,
+            com.fitwell.dao.MessageDao messageDao,
+            com.fitwell.dao.LabMemberDao labMemberDao) {
+
+        this.offerDao = offerDao;
+        this.studentProfileDao = studentProfileDao;
+        this.matchingService = matchingService;
+        this.queryParserService = queryParserService;
+        this.linkVerifier = linkVerifier != null ? linkVerifier : new OfferLinkVerifierService();
+        this.sourceDao = sourceDao;
+        this.messageDao = messageDao;
+        this.labMemberDao = labMemberDao;
     }
 
     public HttpResponse getOffers(RequestContext ctx) throws Exception {
@@ -103,8 +127,7 @@ public final class OfferHandler {
         Set<String> deeplinkNames = Set.of(
                 "linkedin jobs", "linkedin", "rekrute", "emploi.ma", "stagiaires.ma",
                 "anapec", "emploi-public.ma", "bayt", "indeed maroc", "ma.indeed.com",
-                "jobsquare", "optioncarriere", "dreamjob"
-        );
+                "jobsquare", "optioncarriere", "dreamjob");
 
         for (OfferRecord offer : rawOffers) {
             String srcNameLower = (offer.sourceName() != null ? offer.sourceName() : "").toLowerCase(Locale.ROOT);
@@ -207,8 +230,7 @@ public final class OfferHandler {
                                 dl.name(),
                                 dl.domain(),
                                 searchUrl,
-                                dl.notes()
-                        ));
+                                dl.notes()));
                     }
                 }
             } catch (Exception ignored) {
@@ -325,15 +347,12 @@ public final class OfferHandler {
         }
 
         // Active offers must rank before offers that may be closed.
-// Within each group, sort by match score descending.
-scoredOffers.sort(
-        Comparator.comparing(OfferCardResponse::isMayBeClosed)
-                .thenComparing(
-                        Comparator.comparingInt(
-                                (OfferCardResponse offer) -> offer.score().overallScore()
-                        ).reversed()
-                )
-);
+        // Within each group, sort by match score descending.
+        scoredOffers.sort(
+                Comparator.comparing(OfferCardResponse::isMayBeClosed)
+                        .thenComparing(
+                                Comparator.comparingInt(
+                                        (OfferCardResponse offer) -> offer.score().overallScore()).reversed()));
 
         OfferCardResponse bestMatchToday = !scoredOffers.isEmpty() ? scoredOffers.get(0) : null;
         List<OfferCardResponse> recommended = scoredOffers.stream().skip(1).limit(4).collect(Collectors.toList());
@@ -385,8 +404,23 @@ scoredOffers.sort(
         }
 
         String snapshotJson = com.fitwell.core.json.JsonCodec.toJson(profile);
-        var application = offerDao.submitApplication(profile.id(), offerId, req.coverLetter(), isManual, confirmed, snapshotJson);
+        var application = offerDao.submitApplication(profile.id(), offerId, req.coverLetter(), isManual, confirmed,
+                snapshotJson);
+        // Create a conversation only for confirmed internal applications
+        if (!isManual && confirmed) {
+            var offerOpt = offerDao.findOfferById(offerId);
 
+            if (offerOpt.isPresent() && offerOpt.get().labId() != null) {
+                UUID labId = offerOpt.get().labId();
+
+                List<UUID> labUserIds = labMemberDao.findUserIdsByLabId(labId);
+
+                messageDao.createOrGetThread(
+                        application.id(),
+                        auth.getUserId(),
+                        labUserIds);
+            }
+        }
         String msg = isManual
                 ? "External application tracking recorded in Applications"
                 : "Application submitted successfully via Fitwell";

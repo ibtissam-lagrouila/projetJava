@@ -90,13 +90,26 @@ public final class Main {
             // Handlers
             AuthHandler authHandler = new AuthHandler(authService, labDao, studentProfileDao, allowedUniversityDao);
             StudentHandler studentHandler = new StudentHandler(studentService, uploadDir);
+            com.fitwell.dao.MessageDao messageDao = new com.fitwell.dao.MessageDao(pool);
             com.fitwell.api.student.OfferHandler offerHandler = new com.fitwell.api.student.OfferHandler(
-                    offerDao, studentProfileDao, matchingService, queryParserService, sourceDao);
+                    offerDao,
+                    studentProfileDao,
+                    matchingService,
+                    queryParserService,
+                    new com.fitwell.service.OfferLinkVerifierService(),
+                    sourceDao,
+                    messageDao,
+                    labMemberDao);
             SourceHandler sourceHandler = new SourceHandler(
                     sourceDao, validationDao, offerDao, robotsTxtService, crawlerService);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
             com.fitwell.api.lab.LabHandler labHandler = new com.fitwell.api.lab.LabHandler(
                     labDashboardService, labMemberDao, labDao, offerDao, candidateDao);
+
+            com.fitwell.service.MessageService messageService = new com.fitwell.service.MessageService(messageDao);
+
+            com.fitwell.api.messages.MessageHandler messageHandler = new com.fitwell.api.messages.MessageHandler(
+                    messageService);
 
             // Router & Middlewares
             Router router = new Router();
@@ -163,6 +176,10 @@ public final class Main {
             router.get("/api/student/home", offerHandler::getStudentHome, studentGuard);
             router.post("/api/student/applications", offerHandler::applyToOffer, studentGuard);
             router.get("/api/student/applications", offerHandler::getMyApplications, studentGuard);
+            router.get("/api/student/messages", messageHandler::getConversations, studentGuard);
+            router.get("/api/student/messages/{id}", messageHandler::getMessages, studentGuard);
+            router.post("/api/student/messages/{id}", messageHandler::sendMessage, studentGuard);
+            router.delete("/api/student/messages/{id}/{messageId}", messageHandler::deleteMessage, studentGuard);
 
             // Protected role-based route placeholders (tested in Phase 1A authorization
             // tests)
@@ -181,7 +198,9 @@ public final class Main {
             router.get("/api/lab/interviews", labHandler::getInterviews, labGuard);
             router.put("/api/lab/interviews/{id}/confirm", labHandler::confirmInterview, labGuard);
             router.put("/api/lab/applications/{id}/status", labHandler::updateApplicationStatus, labGuard);
-
+            router.get("/api/lab/messages", messageHandler::getConversations, labGuard);
+            router.get("/api/lab/messages/{id}", messageHandler::getMessages, labGuard);
+            router.post("/api/lab/messages/{id}", messageHandler::sendMessage, labGuard);
             RoleGuardMiddleware adminGuard = new RoleGuardMiddleware(Role.ADMIN);
             router.get("/api/admin/overview", ctx -> HttpResponse.ok(Map.of("message", "Welcome to Admin Space")),
                     adminGuard);
