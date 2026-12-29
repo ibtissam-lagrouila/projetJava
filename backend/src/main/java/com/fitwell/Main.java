@@ -100,8 +100,9 @@ public final class Main {
                     sourceDao,
                     messageDao,
                     labMemberDao);
+            GeminiClient geminiClient = new GeminiClient();
             AdminDao adminDao = new AdminDao(pool);
-            GeminiModerationService geminiModerationService = new GeminiModerationService();
+            GeminiModerationService geminiModerationService = new GeminiModerationService(geminiClient);
             AdminHandler adminHandler = new AdminHandler(adminDao, geminiModerationService);
             com.fitwell.dao.CandidateDao candidateDao = new com.fitwell.dao.CandidateDao(pool);
             com.fitwell.dao.InterviewDao interviewDao = new com.fitwell.dao.InterviewDao(pool);
@@ -109,9 +110,10 @@ public final class Main {
                     labDashboardService, labMemberDao, labDao, offerDao, candidateDao, interviewDao);
 
             com.fitwell.service.MessageService messageService = new com.fitwell.service.MessageService(messageDao);
+            MessageAssistantService messageAssistantService = new MessageAssistantService(messageDao, geminiClient);
 
             com.fitwell.api.messages.MessageHandler messageHandler = new com.fitwell.api.messages.MessageHandler(
-                    messageService);
+                    messageService, messageAssistantService);
 
             // Router & Middlewares
             Router router = new Router();
@@ -182,6 +184,7 @@ public final class Main {
             router.get("/api/student/messages/{id}", messageHandler::getMessages, studentGuard);
             router.post("/api/student/messages/{id}", messageHandler::sendMessage, studentGuard);
             router.delete("/api/student/messages/{id}/{messageId}", messageHandler::deleteMessage, studentGuard);
+            router.post("/api/student/messages/{id}/assistant", messageHandler::getStudentAssistant, studentGuard);
 
             // Protected role-based route placeholders (tested in Phase 1A authorization
             // tests)
@@ -207,6 +210,7 @@ public final class Main {
             router.get("/api/lab/messages/{id}", messageHandler::getLabMessages, labGuard);
             router.post("/api/lab/messages/{id}", messageHandler::sendLabMessage, labGuard);
             router.delete("/api/lab/messages/{id}/{messageId}", messageHandler::deleteLabMessage, labGuard);
+            router.post("/api/lab/messages/{id}/assistant", messageHandler::getLabAssistant, labGuard);
             RoleGuardMiddleware adminGuard = new RoleGuardMiddleware(Role.ADMIN);
             router.get("/api/admin/overview", adminHandler::getOverview, adminGuard);
 

@@ -433,4 +433,110 @@ public final class MessageDao {
             pool.release(conn);
         }
     }
+
+    public record ThreadMessageRow(UUID id, UUID senderId, String senderRole, String content) {}
+
+    public record ThreadAssistantContext(
+            UUID threadId,
+            String offerTitle,
+            boolean studentAiEnabled,
+            java.util.List<String> namesToStrip,
+            java.util.List<ThreadMessageRow> lastMessages
+    ) {}
+
+    public ThreadAssistantContext getThreadAssistantContext(UUID threadId, int maxMessages) throws SQLException {
+        if (threadId == null) {
+            return null;
+        }
+        Connection conn = pool.acquire();
+        try {
+            String metaSql = """
+                    SELECT
+                        t.id,
+                        o.title AS offer_title,
+                        COALESCE(sp.ai_assistance_enabled, TRUE) AS ai_enabled,
+                        sp.full_name AS student_name,
+                        l.name AS lab_name
+                    FROM threads t
+                    LEFT JOIN applications a ON a.id = t.application_id
+                    LEFT JOIN offers o ON o.id = a.offer_id
+                    LEFT JOIN labs l ON l.id = o.lab_id
+                    LEFT JOIN student_profiles sp ON sp.id = a.student_id
+                    WHERE t.id = ?
+                    """;
+
+            String offerTitle = null;
+            boolean aiEnabled = true;
+            java.util.List<String> namesToStrip = new java.util.ArrayList<>();
+
+            try (PreparedStatement ps = conn.prepareStatement(metaSql)) {
+                ps.setObject(1, threadId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    offerTitle = rs.getString("offer_title");
+                    aiEnabled = rs.getBoolean("ai_enabled");
+                    String studentName = rs.getString("student_name");
+                    String labName = rs.getString("lab_name");
+                    if (studentName != null && !studentName.isBlank()) namesToStrip.add(studentName);
+                    if (labName != null && !labName.isBlank()) namesToStrip.add(labName);
+                }
+            }
+
+            // Collect participant email local-parts to avoid leaking identifiers used as names
+            String namesSql = """
+                    SELECT u.email, sp.full_name
+                    FROM thread_participants tp
+                    JOIN users u ON u.id = tp.user_id
+                    LEFT JOIN student_profiles sp ON sp.user_id = u.id
+                    WHERE tp.thread_id = ?
+                    """;
+            try (PreparedStatement ps = conn.prepareStatement(namesSql)) {
+                ps.setObject(1, threadId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String fullName = rs.getString("full_name");
+                        if (fullName != null && !fullName.isBlank()) namesToStrip.add(fullName);
+                        String email = rs.getString("email");
+                        if (email != null && email.contains("@")) {
+                            String local = email.substring(0, email.indexOf('@'));
+                            if (local.length() >= 3) namesToStrip.add(local);
+                        }
+                    }
+                }
+            }
+
+            java.util.List<ThreadMessageRow> msgs = new java.util.ArrayList<>();
+            String msgSql = """
+                    SELECT id, sender_id, sender_role, content FROM (
+                        SELECT m.id, m.sender_id, u.role AS sender_role, m.content, m.created_at
+                        FROM messages m
+                        LEFT JOIN users u ON u.id = m.sender_id
+                        WHERE m.thread_id = ?
+                        ORDER BY m.created_at DESC
+                        LIMIT ?
+                    ) recent
+                    ORDER BY created_at ASC
+                    """;
+            try (PreparedStatement ps = conn.prepareStatement(msgSql)) {
+                ps.setObject(1, threadId);
+                ps.setInt(2, Math.max(1, maxMessages));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        msgs.add(new ThreadMessageRow(
+                                (UUID) rs.getObject("id"),
+                                (UUID) rs.getObject("sender_id"),
+                                rs.getString("sender_role"),
+                                rs.getString("content")
+                        ));
+                    }
+                }
+            }
+
+            return new ThreadAssistantContext(threadId, offerTitle, aiEnabled, namesToStrip, msgs);
+        } finally {
+            pool.release(conn);
+        }
+    }
 }

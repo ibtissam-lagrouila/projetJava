@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Trash2, Sparkles } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { MessageAssistantPanel } from '../../components/messages/MessageAssistantPanel';
 
 interface Conversation {
   id: string;
@@ -61,8 +62,48 @@ export const StudentMessagesPage: React.FC = () => {
   useEffect(() => {
     const controller = new AbortController();
     loadConversations(controller.signal);
-    return () => controller.abort();
+    const interval = window.setInterval(() => {
+      loadConversations();
+    }, 7000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
   }, [loadConversations]);
+
+  // Poll active thread messages every 7 seconds without resetting draft input
+  useEffect(() => {
+    if (!selectedId) return;
+    let active = true;
+    const interval = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/student/messages/${selectedId}`, {
+          headers: getHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        const incoming: Message[] = data.messages || [];
+        setMessages((prev) => {
+          if (
+            prev.length === incoming.length &&
+            prev[prev.length - 1]?.id === incoming[incoming.length - 1]?.id
+          ) {
+            return prev;
+          }
+          window.dispatchEvent(new Event('fitwell:badges-updated'));
+          return incoming;
+        });
+      } catch {
+        // Silent polling failure so messaging stays smooth
+      }
+    }, 7000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [selectedId]);
 
   const openConversation = async (id: string) => {
     setSelectedId(id);
@@ -146,6 +187,7 @@ export const StudentMessagesPage: React.FC = () => {
   };
 
   const selectedConversation = conversations.find((c) => c.id === selectedId) || null;
+  const lastMessageId = messages.length > 0 ? messages[messages.length - 1].id : null;
 
   return (
     <div className="space-y-6 pb-8">
@@ -314,37 +356,14 @@ export const StudentMessagesPage: React.FC = () => {
           )}
         </div>
 
-        {/* RIGHT: Tips & quick replies */}
+        {/* RIGHT: Real Gemini Assistant */}
         <div className="space-y-4">
-          <div className="bg-[#E8D5B9] rounded-2xl p-4 border border-[#C5AE90]">
-            <h3 className="font-serif font-bold text-lg text-[#241814] mb-3 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#751D32]" />
-              Assistant
-            </h3>
-
-            <div className="bg-[#751D32] text-white rounded-xl p-3">
-              <p className="font-semibold text-sm mb-1.5">Thread summary</p>
-              <p className="text-xs leading-relaxed text-white/90">
-                Keep your discussion with the research laboratory professional and clear.
-              </p>
-            </div>
-
-            <p className="text-xs text-[#66554D] mt-4 mb-2">Suggested replies</p>
-            {[
-              'Thank you for your response.',
-              'Could you provide more details?',
-              'I am available for an interview.',
-            ].map((reply) => (
-              <button
-                key={reply}
-                type="button"
-                onClick={() => setNewMessage(reply)}
-                className="w-full text-left text-xs bg-[#751D32] text-white p-3 rounded-xl mb-2 hover:bg-[#5B1627] transition"
-              >
-                {reply}
-              </button>
-            ))}
-          </div>
+          <MessageAssistantPanel
+            role="STUDENT"
+            threadId={selectedId}
+            lastMessageId={lastMessageId}
+            onSelectSuggestion={(text) => setNewMessage(text)}
+          />
 
           <div className="bg-[#E8D5B9] rounded-2xl p-3 border border-[#C5AE90]">
             <p className="text-xs text-[#66554D]">

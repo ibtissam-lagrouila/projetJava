@@ -72,6 +72,18 @@ describe('Lab & Student Messages pages', () => {
           ],
         });
       }
+      if (url === '/api/lab/messages/thread-1/assistant') {
+        return jsonResponse({
+          cached: false,
+          aiDisabled: false,
+          summary: 'Candidate greeted the lab regarding the RNA-seq internship.',
+          suggestedReplies: [
+            'Thank you for your message.',
+            'Could you confirm your start date?',
+            'We will review your application shortly.',
+          ],
+        });
+      }
       if (url === '/api/lab/messages/thread-1' && opts?.method === 'POST') {
         return jsonResponse({ messageId: 'm-new' }, true, 201);
       }
@@ -128,8 +140,35 @@ describe('Lab & Student Messages pages', () => {
       );
     });
 
-    // Send a reply
+    // Real Gemini Assistant panel rendered with privacy notice and 3 suggestions
+    await waitFor(() => {
+      expect(screen.getByText('Messages are analysed by Google Gemini')).toBeInTheDocument();
+      expect(screen.getByText('Candidate greeted the lab regarding the RNA-seq internship.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Thank you for your message.' })).toBeInTheDocument();
+    });
+
+    // Clicking suggestion fills textarea without auto-sending
     const textarea = screen.getByPlaceholderText('Write a reply...');
+    fireEvent.click(screen.getByRole('button', { name: 'Thank you for your message.' }));
+    expect(textarea).toHaveValue('Thank you for your message.');
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/lab/messages/thread-1',
+      expect.objectContaining({ method: 'POST' })
+    );
+
+    // Refresh button requests refresh=true
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/lab/messages/thread-1/assistant',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ refresh: true }),
+        })
+      );
+    });
+
+    // Send a reply
     fireEvent.change(textarea, { target: { value: 'Interview scheduled for Monday.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
@@ -183,6 +222,15 @@ describe('Lab & Student Messages pages', () => {
           ],
         });
       }
+      if (url === '/api/student/messages/thread-1/assistant') {
+        return jsonResponse({
+          cached: false,
+          aiDisabled: true,
+          summary: '',
+          suggestedReplies: [],
+          notice: 'AI assistance is disabled in the student preferences.',
+        });
+      }
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -204,6 +252,8 @@ describe('Lab & Student Messages pages', () => {
     await waitFor(() => {
       expect(screen.getAllByText('We would love to talk!').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('Thank you!')).toBeInTheDocument();
+      expect(screen.getByText('Messages are analysed by Google Gemini')).toBeInTheDocument();
+      expect(screen.getByText('AI assistance is disabled in the student preferences.')).toBeInTheDocument();
     });
 
     // Only student's own message gets a Delete button
