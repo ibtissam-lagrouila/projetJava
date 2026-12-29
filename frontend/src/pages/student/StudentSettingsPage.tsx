@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Shield, Download, Trash2, CheckCircle2, AlertTriangle, User as UserIcon, Bot, Bell, Palette } from 'lucide-react';
+import { Shield, Download, Trash2, CheckCircle2, AlertTriangle, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { MOROCCAN_UNIVERSITIES } from '../../types';
 
@@ -9,14 +9,13 @@ export const StudentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'account' | 'ai' | 'notifications' | 'appearance' | 'privacy'>('account');
+  const [activeTab, setActiveTab] = useState<'account' | 'privacy'>('account');
   const [fullName, setFullName] = useState(user?.fullName || 'Yassine Bennis');
   const [email] = useState(user?.email || 'yassine.bennis@univ-casa.ma');
   const [university, setUniversity] = useState('Université Hassan II de Casablanca (UH2C)');
   const [isCustomUniversity, setIsCustomUniversity] = useState(false);
   const [customUniversity, setCustomUniversity] = useState('');
   const [level, setLevel] = useState('Master 1, data science');
-  const [aiEnabled, setAiEnabled] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -57,7 +56,6 @@ export const StudentSettingsPage: React.FC = () => {
             }
           }
           if (data.level) setLevel(data.level);
-          if (typeof data.aiAssistanceEnabled === 'boolean') setAiEnabled(data.aiAssistanceEnabled);
         }
       })
       .catch(() => { });
@@ -94,24 +92,6 @@ export const StudentSettingsPage: React.FC = () => {
       setError(err.message || 'Error updating settings');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleToggleAi = async (enabled: boolean) => {
-    setAiEnabled(enabled);
-    try {
-      await fetch('/api/student/settings/ai', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('fitwell_token') || ''}`,
-        },
-        credentials: 'include',
-        body: JSON.stringify({ enabled }),
-      });
-      setMessage(`AI Assistant is now ${enabled ? 'enabled' : 'disabled'}.`);
-    } catch {
-      setError('Failed to update AI assistant settings');
     }
   };
 
@@ -230,33 +210,6 @@ export const StudentSettingsPage: React.FC = () => {
           >
             <UserIcon className="w-4 h-4" />
             <span>Account</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ai')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'ai' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-              }`}
-          >
-            <Bot className="w-4 h-4" />
-            <span>AI assistant</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('notifications')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'notifications' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-              }`}
-          >
-            <Bell className="w-4 h-4" />
-            <span>Notifications</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('appearance')}
-            className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2.5 ${activeTab === 'appearance' ? 'bg-[#E2CEB0] text-[#241814] shadow-sm' : 'text-[#66554D] hover:bg-[#E2CEB0]/50'
-              }`}
-          >
-            <Palette className="w-4 h-4" />
-            <span>Appearance</span>
           </button>
 
           <button
@@ -409,71 +362,6 @@ export const StudentSettingsPage: React.FC = () => {
                 >
                   Change
                 </button>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: AI ASSISTANT */}
-          {activeTab === 'ai' && (
-            <div className="space-y-6">
-              <h2 className="font-serif text-2xl font-bold text-[#241814]">AI Assistant</h2>
-              <div className="bg-[#E2CEB0] p-6 rounded-2xl border border-[#C5AE90] space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#241814]">Enable AI assistance</h3>
-                    <p className="text-xs text-[#66554D] mt-0.5">
-                      Fitwell AI suggests tailored cover letter phrasing and interview questions. AI never submits applications on your behalf.
-                    </p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={aiEnabled}
-                      onChange={(e) => handleToggleAi(e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-[#C5AE90] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5B1421]"></div>
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: NOTIFICATIONS */}
-          {activeTab === 'notifications' && (
-            <div className="space-y-6">
-              <h2 className="font-serif text-2xl font-bold text-[#241814]">Notifications</h2>
-              <div className="bg-[#E2CEB0] p-6 rounded-2xl border border-[#C5AE90] space-y-4 text-xs">
-                <div className="flex items-center justify-between py-2 border-b border-[#C5AE90]">
-                  <span>New research internship matches</span>
-                  <input type="checkbox" defaultChecked className="accent-[#5B1421]" />
-                </div>
-                <div className="flex items-center justify-between py-2 border-b border-[#C5AE90]">
-                  <span>Interview slot offers from laboratories</span>
-                  <input type="checkbox" defaultChecked className="accent-[#5B1421]" />
-                </div>
-                <div className="flex items-center justify-between py-2">
-                  <span>Messages from research directors</span>
-                  <input type="checkbox" defaultChecked className="accent-[#5B1421]" />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: APPEARANCE */}
-          {activeTab === 'appearance' && (
-            <div className="space-y-6">
-              <h2 className="font-serif text-2xl font-bold text-[#241814]">Appearance</h2>
-              <div className="bg-[#E2CEB0] p-6 rounded-2xl border border-[#C5AE90] space-y-3">
-                <p className="text-xs text-[#66554D]">
-                  Fitwell uses an academic editorial palette inspired by Moroccan university libraries.
-                </p>
-                <div className="flex gap-3">
-                  <div className="flex items-center gap-2 p-3 rounded-xl bg-[#5B1421] text-white text-xs font-semibold">
-                    <div className="w-4 h-4 rounded-full bg-[#E2CEB0]"></div>
-                    <span>Moroccan Warm Desert & Wine (Active)</span>
-                  </div>
-                </div>
               </div>
             </div>
           )}
